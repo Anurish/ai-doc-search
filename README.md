@@ -1,151 +1,71 @@
-# DocuMind AI
+﻿# DocuMind AI
 
-DocuMind AI is a multi-tenant document intelligence platform. Development is
-being built incrementally; The repository currently contains the Phase 1 infrastructure foundation and the
-Phase 2 FastAPI/PostgreSQL foundation.
+Run your own document workspace. Upload a PDF, Word document, Excel workbook, CSV, or PowerPoint presentation and ask questions with citations from your files.
 
-## Phase 1: local infrastructure
+## Install and run locally
 
-Docker Compose starts the local dependencies used by later phases:
+Install Git and Docker Desktop, then start Docker Desktop. On Linux, Docker Engine with the Compose v2 plugin also works. The first build needs internet access to download images and dependencies.
 
-| Service | Local endpoint | Purpose |
-| --- | --- | --- |
-| PostgreSQL 16 | `localhost:5433` | Application source of truth |
-| Redis | `localhost:6379` | Queue and cache infrastructure |
-| Qdrant | `http://localhost:6333` (gRPC `6334`) | Vector storage |
-| RustFS | `http://localhost:9000` (console `9001`) | S3-compatible object storage |
+**1. Clone the repo and create a local configuration.**
 
-Published ports are bound to loopback and persistent data is stored in named
-Docker volumes. The supplied credentials are placeholders for local
-development, not production secrets.
+```sh
+git clone https://github.com/Anurish/ai-doc-search.git
+cd ai-doc-search
+```
 
-### Requirements
-
-- Docker Engine with Docker Compose v2 (`docker compose`)
-
-### Start
-
-From the repository root, copy `.env.example` to `.env`, replace each
-`change-this-...` value with a unique local value, and run:
+On Windows PowerShell:
 
 ```powershell
 Copy-Item .env.example .env
-docker compose config
-docker compose up -d
-docker compose ps
 ```
 
-`docker compose config` should render all four services without missing-variable
-errors. After startup, `docker compose ps` should show the services running;
-PostgreSQL and Redis also report health checks. RustFS's console is available at
-`http://localhost:9001` using the local credentials in `.env`.
+On macOS or Linux:
 
-Stop the services while retaining local data with:
-
-```powershell
-docker compose down
+```sh
+cp .env.example .env
 ```
 
-To delete the local databases, vectors, and objects as well, run
-`docker compose down --volumes`. This permanently removes the named volumes.
+Open `.env` in a text editor and replace the credential placeholders. Use a random value of at least 32 bytes for `JWT_SECRET`. Leave `GEMINI_API_KEY` blank to keep document processing local.
 
-## Phase 2: FastAPI and PostgreSQL
+**2. Start the app.**
 
-Create the environment and install the application dependencies:
-
-```powershell
-python -m venv .venv
-.venv\Scripts\python.exe -m pip install --upgrade pip
-.venv\Scripts\python.exe -m pip install -e .
-.venv\Scripts\python.exe -m pip install pytest pytest-asyncio httpx ruff
+```sh
+docker compose up -d --build --wait
 ```
 
-Start the API:
+Docker Compose starts the frontend, API, ingestion worker, and storage services. It also runs the database migrations automatically. The `migrate` container exits with code 0 when it finishes.
 
-```powershell
-.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-```
+**3. Open the app and upload a document.**
 
-Verify `http://127.0.0.1:8000/health/live` and
-`http://127.0.0.1:8000/health/ready`.
+Open [http://localhost:3000](http://localhost:3000), create an account, and create an organization and workspace. Upload a document from **Documents**. When processing finishes, open **AI Assistant** and ask a question.
 
-Run migrations and checks:
+## Where your documents live
 
-```powershell
-.venv\Scripts\alembic.exe current
-.venv\Scripts\python.exe -m pytest
-.venv\Scripts\ruff.exe check app tests
-```
+Uploads, extracted text, accounts, and chat history are kept in Docker volumes on the computer running the app. These volumes belong to that installation. Other people cloning the repository get their own empty workspace.
 
-## Phase 3: authentication and tenancy
+With `GEMINI_API_KEY` blank, chat uses local keyword search and extracts answers from matching passages. Configuring Gemini enables embeddings and answer generation and sends document text and queries to Google. Existing documents need to be reprocessed to gain embeddings.
 
-Phase 3 adds registration, login, JWT access tokens, organizations, organization
-roles, workspaces, and workspace membership records. It also includes an Alembic
-migration for the identity and tenant schema.
+## Everyday commands
 
-Apply migrations and run the tests:
+| Task | Command |
+| --- | --- |
+| Stop the app and keep its data | `docker compose stop` |
+| Start it again | `docker compose up -d --wait` |
+| Update after pulling changes | `docker compose up -d --build --wait` |
+| Check container status | `docker compose ps -a` |
+| Read app logs | `docker compose logs --tail 100 api frontend worker migrate` |
 
-```powershell
-.venv\Scripts\alembic.exe upgrade head
-.venv\Scripts\python.exe -m pytest
-.venv\Scripts\ruff.exe check app tests
-```
+Keep the same project folder and `.env` when restarting. Adding `--volumes` to `docker compose down` permanently deletes the databases and uploaded files.
 
-## Phase 13: containerized deployment
+## Troubleshooting
 
-The Compose stack includes an API container, a document-ingestion worker, and
-an Alembic migration release service:
+- **Docker is unavailable.** Start Docker Desktop and run `docker compose version` to confirm Compose is installed.
+- **A port is already in use.** Stop the other local service using that port and run the startup command again.
+- **The app is open but documents are still processing.** Check `docker compose logs --tail 100 worker`.
+- **The UI cannot reach the backend.** Check the [API readiness endpoint](http://localhost:8000/health/ready) and review the API logs.
 
-```powershell
-docker compose config
-docker compose build api worker migrate
-docker compose up -d postgres redis qdrant rustfs migrate
-docker compose up -d api worker
-docker compose ps
-```
+## Developer reference
 
-Verify:
-
-- `http://127.0.0.1:8000/health/live`
-- `http://127.0.0.1:8000/health/ready`
-
-Run a PostgreSQL backup with:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\backup.ps1
-```
-
-Restore guidance: stop API and worker consumers, restore the database dump with
-`psql`, and restore the RustFS, Qdrant, and Redis volumes with the same backup
-window. Managed production deployments should use provider-native snapshots,
-TLS-terminating ingress, managed secrets, and persistent telemetry storage.
-
-## Next.js frontend
-
-The frontend provides authentication, organization/workspace selection,
-document upload/download/delete, and evidence-aware chat screens.
-
-Run it with Docker:
-
-```powershell
-docker compose up -d frontend
-```
-
-Or run it directly for development:
-
-```powershell
-Copy-Item frontend\.env.local.example frontend\.env.local
-npm --prefix frontend install
-npm --prefix frontend run dev
-```
-
-Open `http://127.0.0.1:3000`.
-
-## Current scope
-
-The Phase 2 foundation is a local FastAPI application with async SQLAlchemy,
-Alembic migration support, liveness/readiness routes, and PostgreSQL health
-checking. It does not add application schemas, authentication, or tenant APIs.
-Do not expose this development configuration directly to the internet;
-production deployment requires managed secrets, network policy, TLS, backups,
-and deployment-specific hardening.
+- API reference at [http://localhost:8000/docs](http://localhost:8000/docs).
+- [Frontend development](frontend/README.md) for running Next.js outside Docker.
+- [Security audit](SECURITY_AUDIT.md) for production readiness and remaining risks. The supplied Compose configuration is for local use.
