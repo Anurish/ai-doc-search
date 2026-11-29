@@ -15,13 +15,17 @@ _STOPWORDS = {
     "that", "their", "these", "this", "those", "us", "your",
 }
 
-_FORMS = {"acknowledgement": "acknowledgment", "built": "build"}
+_FORMS = {
+    "acknowledgement": "acknowledgment", "built": "build",
+    "expires": "expire", "expired": "expire", "expiration": "expire", "expiry": "expire",
+}
+_CARRYOVER = re.compile(r"\b(?:carry|carried)[\s\-\u2010-\u2015]+over\b", re.I)
 
 
 def tokenize(text: str) -> list[str]:
     return [
         _FORMS.get(word, word)
-        for word in re.findall(r"[^\W_]+", text.casefold())
+        for word in re.findall(r"[^\W_]+", _CARRYOVER.sub("carryover", text).casefold())
     ]
 
 

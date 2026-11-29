@@ -6,7 +6,7 @@ from sqlalchemy import delete
 
 from app.chunking.chunker import chunk_text
 from app.core.database import close_database, init_database
-from app.embeddings.providers import FixedEmbeddingProvider, GeminiEmbeddingProvider
+from app.embeddings.providers import FixedEmbeddingProvider, LocalEmbeddingProvider
 from app.embeddings.service import generate_document_chunks
 from app.main import app
 from app.models.documents import Document, DocumentStatus, ExtractedSection
@@ -60,11 +60,11 @@ async def test_fixed_embedding_provider_has_stable_dimensions() -> None:
 
 
 @pytest.mark.asyncio
-async def test_gemini_provider_requires_explicit_api_key() -> None:
-    provider = GeminiEmbeddingProvider(api_key="")
-
-    with pytest.raises(RuntimeError, match="GEMINI_API_KEY"):
-        await provider.embed(["test"])
+async def test_local_provider_is_optional(monkeypatch) -> None:
+    from app.core.config import get_settings
+    monkeypatch.setattr(get_settings(), "embedding_model", "")
+    provider = LocalEmbeddingProvider()
+    assert await provider.embed(["test"]) == []
 
 
 @pytest.mark.asyncio

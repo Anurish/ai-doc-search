@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote
+from typing import Literal
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -35,9 +36,20 @@ class Settings(BaseSettings):
     redis_port: int = Field(default=6379, validation_alias="REDIS_PORT")
     redis_password: str = Field(validation_alias="REDIS_PASSWORD")
     document_queue_name: str = "documind:documents"
-    gemini_api_key: str = Field(default="", validation_alias="GEMINI_API_KEY")
-    gemini_embedding_model: str = "gemini-embedding-001"
-    gemini_chat_model: str = "gemini-2.5-flash"
+    gemini_api_key: str = Field(default="", validation_alias="GEMINI_API_KEY", repr=False)
+    llm_provider: Literal["disabled", "gemini"] = "disabled"
+    gemini_model: str = "gemini-3.1-flash-lite"
+    embedding_model: str = ""
+    embedding_cache_dir: str = "/models"
+    embedding_batch_size: int = Field(default=16, ge=1, le=64)
+    max_agent_iterations: int = Field(default=4, ge=1, le=8)
+    max_context_tokens: int = Field(default=4096, ge=2200, le=12000)
+    max_output_tokens: int = Field(default=768, ge=128, le=2048)
+    agent_timeout: float = Field(default=35, gt=0, le=90)
+    request_timeout: float = Field(default=12, gt=0, le=30)
+    redact_cloud_text: bool = True
+    dense_relevance_threshold: float = Field(default=0.55, ge=0.20, le=1)
+    lexical_relevance_threshold: float = Field(default=0.35, ge=0, le=1)
     qdrant_endpoint: str = Field(
         default="http://127.0.0.1:6333",
         validation_alias="QDRANT_ENDPOINT",

@@ -1,14 +1,11 @@
-import json
 import re
 from dataclasses import dataclass
 from itertools import zip_longest
 
-import httpx
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 
-from app.core.config import get_settings
 from app.retrieval.hybrid import query_terms, tokenize
-from app.retrieval.sections import SECTION_HEADINGS, asks_for_skills, skill_section_chunks
+from app.retrieval.sections import SECTION_HEADINGS, requested_headings, section_chunks
 
 _EMAIL = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
 _URL = re.compile(r"\b(?:https?://|www\.)\S+", re.IGNORECASE)
@@ -49,10 +46,6 @@ class Point(BaseModel):
     text: str = Field(min_length=1, max_length=600)
     source: int = Field(ge=1)
     quote: str = Field(min_length=1, max_length=800)
-
-
-class ModelAnswer(BaseModel):
-    points: list[Point] = Field(max_length=5)
 
 
 def _grounded(
@@ -264,108 +257,12 @@ class AnswerProvider:
         raise NotImplementedError
 
 
-class GeminiAnswerProvider(AnswerProvider):
-    def __init__(self, api_key: str | None = None) -> None:
-        settings = get_settings()
-        self.api_key = settings.gemini_api_key if api_key is None else api_key
-        self.model = settings.gemini_chat_model
+_POLICY_OFFER = re.compile(r"^(?:does|do)\s+.{1,75}?\b(?:offer|provide|cover)\s+([^?]+)\??$", re.I)
 
-    async def generate_grounded(
-        self,
-        system_prompt: str,
-        evidence: list[dict[str, object]],
-        question: str,
-    ) -> GroundedAnswer:
-        if not self.api_key:
-            raise RuntimeError("GEMINI_API_KEY is not configured")
 
-        passages = [
-            {"source": index, "filename": item.get("document_name"),
-             "page": item.get("page_number"), "content": item["content"]}
-            for index, item in enumerate(evidence, start=1)
-        ]
-        instructions = (
-            f"{system_prompt} Return points in reading order. For each point, supply a concise "
-            "answer in text, a source number, and a short verbatim quote from that source that "
-            "establishes the whole point. Preserve names, dates, amounts and units. Omit citation "
-            "markers in text. Return an empty points array if the question cannot be answered."
-        )
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
-        )
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            response = await client.post(
-                url,
-                headers={"x-goog-api-key": self.api_key},
-                json={
-                    "system_instruction": {"parts": [{"text": instructions}]},
-                    "generationConfig": {
-                        "responseMimeType": "application/json",
-                        "responseJsonSchema": ModelAnswer.model_json_schema(),
-                    },
-                    "contents": [
-                        {
-                            "role": "user",
-                            "parts": [
-                                {"text": json.dumps({"question": question, "evidence": passages})}
-                            ],
-                        }
-                    ],
-                },
-            )
-            response.raise_for_status()
-            try:
-                payload = response.json()
-            except ValueError as exc:
-                raise RuntimeError("Gemini returned an invalid response") from exc
-            if not isinstance(payload, dict):
-                raise RuntimeError("Gemini returned an invalid response")
-            candidates = payload.get("candidates")
-            if not isinstance(candidates, list):
-                raise RuntimeError("Gemini returned an invalid response")
-            if not candidates:
-                raise RuntimeError("Gemini returned no answer")
-            candidate = candidates[0]
-            if not isinstance(candidate, dict):
-                raise RuntimeError("Gemini returned an invalid answer")
-            content = candidate.get("content")
-            if not isinstance(content, dict):
-                raise RuntimeError("Gemini returned an invalid answer")
-            parts = content.get("parts")
-            if not isinstance(parts, list):
-                raise RuntimeError("Gemini returned an invalid answer")
-            text = "".join(
-                part.get("text", "")
-                for part in parts
-                if isinstance(part, dict)
-                and not part.get("thought")
-                and isinstance(part.get("text"), str)
-            ).strip()
-            if not text:
-                raise RuntimeError("Gemini returned an empty answer")
-            try:
-                points = ModelAnswer.model_validate_json(text, strict=True).points
-            except ValidationError as exc:
-                raise RuntimeError("Gemini returned invalid evidence references") from exc
-            for point in points:
-                if point.source > len(evidence):
-                    raise RuntimeError("Gemini cited an unknown passage")
-                source = " ".join(str(evidence[point.source - 1]["content"]).split())
-                point.quote = " ".join(point.quote.split())
-                point.text = point.text.strip()
-                claim_terms = {word for word in query_terms(point.text) if not word.isnumeric()}
-                quote_terms = query_terms(point.quote)
-                if (
-                    not point.quote or not point.text or point.quote not in source
-                    or (claim_terms and not claim_terms.intersection(quote_terms))
-                    or not set(_NUMBER.findall(point.text)).issubset(_NUMBER.findall(point.quote))
-                ):
-                    raise RuntimeError("Gemini returned an unsupported quotation or value")
-            if not points:
-                return GroundedAnswer(_NO_ANSWER, [])
-            if len(points) == 1:
-                return _grounded(points[0].text, points, evidence)
-            return _grounded("\n".join(f"- {point.text}" for point in points), points, evidence)
+def policy_offer_terms(question: str) -> set[str]:
+    match = _POLICY_OFFER.fullmatch(" ".join(question.split()))
+    return query_terms(match[1]) if match else set()
 
 
 class FixedAnswerProvider(AnswerProvider):
@@ -375,6 +272,15 @@ class FixedAnswerProvider(AnswerProvider):
         evidence: list[dict[str, object]],
         question: str,
     ) -> GroundedAnswer:
+        offer_terms = policy_offer_terms(question)
+        if offer_terms:
+            for index, item in enumerate(evidence, 1):
+                lines = _clean_source(str(item.get("content", "")))
+                for sentence in _sentences(lines):
+                    if offer_terms <= set(tokenize(sentence)):
+                        point = Point(text=sentence, source=index, quote=sentence)
+                        return _grounded(sentence, [point], evidence)
+            return GroundedAnswer("I couldn't verify this benefit in the selected sources.", [])
         if not evidence:
             return GroundedAnswer(
                 "Insufficient evidence. I could not find a supporting passage in the selected sources.", []
@@ -382,9 +288,10 @@ class FixedAnswerProvider(AnswerProvider):
         acknowledgment_answer = _acknowledgment_number_answer(evidence, question)
         if acknowledgment_answer is not None:
             return acknowledgment_answer
-        if asks_for_skills(question):
-            sections = [item for item in evidence if item.get("_skills_section")]
-            sections = sections or skill_section_chunks(evidence)
+        headings = requested_headings(question)
+        if headings:
+            sections = [item for item in evidence if item.get("_section_match")]
+            sections = sections or section_chunks(evidence, headings)
             if sections:
                 points = [
                     Point(text=line, quote=line, source=index)
@@ -401,3 +308,80 @@ class FixedAnswerProvider(AnswerProvider):
         if "bullet points" in system_prompt.lower() or (topic and topic <= _SECTION_HEADINGS):
             return _concise_bullets(evidence, question, "whole-document overview" in system_prompt)
         return _answer_from_evidence(evidence, question)
+
+def related_semantic_passages(
+    evidence: list[dict[str, object]], question: str,
+) -> GroundedAnswer | None:
+    if policy_offer_terms(question):
+        return None
+    terms = query_terms(question)
+    candidates = []
+    for index, item in enumerate(evidence, 1):
+        if not item.get("_semantic_match"):
+            continue
+        for line in _sentences(_clean_source(str(item["content"]))):
+            words = tokenize(line)
+            if len(words) >= 5:
+                candidates.append((len(terms.intersection(words)), index, line))
+    candidates.sort(key=lambda candidate: -candidate[0])
+    points = []
+    seen = set()
+    sources = set()
+    for _, index, line in candidates:
+        key = " ".join(tokenize(line))
+        if key in seen or index in sources:
+            continue
+        points.append(Point(text=line, quote=line, source=index))
+        seen.add(key)
+        sources.add(index)
+        if len(points) == 3:
+            break
+    if not points:
+        return None
+    text = "I found these related passages:\n" + "\n".join(f"- {point.text}" for point in points)
+    return _grounded(text, points, evidence)
+
+
+def compare_project_skills(skills: list[dict], projects: list[dict]) -> GroundedAnswer | None:
+    """Cite explicit mentions in project passages and the corresponding skills list."""
+    evidence = skills + projects
+    candidates: dict[str, list[tuple[str, int, str]]] = {}
+    for index, passage in enumerate(skills, 1):
+        matches = candidates.setdefault(passage["document_id"], [])
+        for line in _clean_source(str(passage["content"])):
+            for entry in re.split(r"[,;|]", line):
+                name = entry.rsplit(":", 1)[-1].strip(" .")
+                if 2 <= len(name) <= 45 and 1 <= len(name.split()) <= 4 and len(line) <= 800:
+                    matches.append((name, index, line))
+
+    points = []
+    answers = []
+    seen: dict[str, list[str]] = {}
+    for index, passage in enumerate(projects, len(skills) + 1):
+        terms = candidates.get(passage["document_id"], ())
+        previous = seen.setdefault(passage["document_id"], [])
+        for line in _clean_source(str(passage["content"])):
+            normalized = " " + " ".join(tokenize(line)) + " "
+            if len(line) > 500 or any(normalized in other or other in normalized for other in previous):
+                continue
+            matched = {
+                name: (source, quote) for name, source, quote in terms
+                if re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", line, re.I)
+            }
+            if not matched:
+                continue
+            previous.append(normalized)
+            answers.append(f"- {', '.join(matched)}: {line}")
+            points.append(Point(text=line, quote=line, source=index))
+            for source, quote in matched.values():
+                points.append(Point(text=quote[:600], quote=quote, source=source))
+            if len(answers) == 5:
+                break
+        if len(answers) == 5:
+            break
+    if answers:
+        return _grounded(
+            "The project descriptions explicitly mention these listed skills:\n" + "\n".join(answers),
+            points, evidence,
+        )
+    return None

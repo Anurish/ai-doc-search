@@ -1,3 +1,4 @@
+from hashlib import sha256
 from typing import Any
 from uuid import UUID
 
@@ -6,13 +7,14 @@ import httpx
 from app.core.config import get_settings
 
 
-def collection_name(dimensions: int) -> str:
-    return f"documind-chunks-{dimensions}"
+def collection_name(dimensions: int, model: str | None = None) -> str:
+    suffix = f"-{sha256(model.encode()).hexdigest()[:16]}" if model else ""
+    return f"documind-chunks-{dimensions}{suffix}"
 
 
-async def ensure_collection(dimensions: int) -> None:
+async def ensure_collection(dimensions: int, model: str | None = None) -> None:
     settings = get_settings()
-    name = collection_name(dimensions)
+    name = collection_name(dimensions, model)
     async with httpx.AsyncClient(
         base_url=settings.qdrant_endpoint,
         headers={"api-key": settings.qdrant_api_key},
@@ -43,10 +45,11 @@ async def ensure_collection(dimensions: int) -> None:
 async def upsert_points(
     dimensions: int,
     points: list[dict[str, Any]],
+    model: str | None = None,
 ) -> None:
     if not points:
         return
-    await ensure_collection(dimensions)
+    await ensure_collection(dimensions, model)
     settings = get_settings()
     async with httpx.AsyncClient(
         base_url=settings.qdrant_endpoint,
@@ -54,7 +57,7 @@ async def upsert_points(
         timeout=30.0,
     ) as client:
         response = await client.put(
-            f"/collections/{collection_name(dimensions)}/points",
+            f"/collections/{collection_name(dimensions, model)}/points",
             params={"wait": "true"},
             json={"points": points},
         )
@@ -67,6 +70,7 @@ async def delete_document_points(
     organization_id: UUID,
     workspace_id: UUID,
     document_id: UUID,
+    model: str | None = None,
 ) -> None:
     settings = get_settings()
     async with httpx.AsyncClient(
@@ -75,7 +79,7 @@ async def delete_document_points(
         timeout=30.0,
     ) as client:
         response = await client.post(
-            f"/collections/{collection_name(dimensions)}/points/delete",
+            f"/collections/{collection_name(dimensions, model)}/points/delete",
             params={"wait": "true"},
             json={
                 "filter": {
@@ -99,6 +103,8 @@ async def dense_search(
     limit: int = 10,
     document_ids: list[UUID] | None = None,
     page_numbers: list[int] | None = None,
+    *,
+    model: str | None = None,
 ) -> list[dict[str, Any]]:
     settings = get_settings()
     must = [
@@ -122,7 +128,7 @@ async def dense_search(
         timeout=30.0,
     ) as client:
         response = await client.post(
-            f"/collections/{collection_name(dimensions)}/points/search",
+            f"/collections/{collection_name(dimensions, model)}/points/search",
             json={
                 "vector": vector,
                 "limit": limit,

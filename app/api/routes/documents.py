@@ -24,7 +24,7 @@ from app.api.schemas import (
 from app.core.config import get_settings
 from app.core.database import get_db_session
 from app.core.storage import delete_object, download_object, upload_object
-from app.embeddings.providers import GeminiEmbeddingProvider
+from app.embeddings.providers import LocalEmbeddingProvider
 from app.embeddings.service import generate_document_chunks
 from app.ingestion.queue import enqueue_document
 from app.ingestion.service import index_document_chunks
@@ -188,7 +188,20 @@ async def list_documents(
         )
         .order_by(Document.created_at.desc())
     )
-    return list(documents)
+    items = list(documents)
+    failed_ids = [item.id for item in items if item.status == DocumentStatus.FAILED.value]
+    if failed_ids:
+        jobs = await session.scalars(
+            select(ProcessingJob).where(ProcessingJob.document_id.in_(failed_ids))
+            .order_by(ProcessingJob.attempt.desc())
+        )
+        errors = {}
+        for job in jobs:
+            errors.setdefault(job.document_id, job.error)
+        for item in items:
+            if errors.get(item.id) == "No searchable text was extracted. Scanned PDFs require OCR.":
+                item.processing_note = errors[item.id]
+    return items
 
 
 @router.get(
@@ -268,13 +281,15 @@ async def delete_document(
     )
     chunk_records = list(chunks)
     dimensions = {
-        chunk.embedding_dimensions
+        (chunk.embedding_dimensions, chunk.embedding_model)
         for chunk in chunk_records
         if chunk.embedding_dimensions is not None
     }
-    for dimension in dimensions:
+    for dimension, model in dimensions:
         try:
             await delete_document_points(dimension, organization_id, workspace_id, document_id)
+            if model and model.startswith("local:"):
+                await delete_document_points(dimension, organization_id, workspace_id, document_id, model)
         except (httpx.HTTPError, RuntimeError) as exc:
             logger.warning(
                 "Vector cleanup unavailable for document %s (%s)", document_id, type(exc).__name__
@@ -336,10 +351,10 @@ async def generate_chunks(
     if document is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
 
-    provider = GeminiEmbeddingProvider()
+    provider = LocalEmbeddingProvider()
     try:
         return await generate_document_chunks(
-            session, document_id, provider if provider.api_key else None
+            session, document_id, provider if provider.enabled else None
         )
     except (httpx.HTTPError, RuntimeError) as exc:
         logger.warning("Embedding unavailable for document %s (%s)", document_id, type(exc).__name__)
@@ -384,6 +399,7 @@ async def index_document(
             Document.id == document_id,
             Document.organization_id == organization_id,
             Document.workspace_id == workspace_id,
+            Document.uploader_id == user.id,
         )
         .with_for_update()
     )
@@ -397,14 +413,32 @@ async def index_document(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Document chunks not found"
         )
+    previous = {
+        (chunk.embedding_dimensions, chunk.embedding_model)
+        for chunk in chunks if chunk.embedding_dimensions is not None
+    }
     try:
+        provider = LocalEmbeddingProvider()
+        if provider.enabled:
+            chunks = await generate_document_chunks(session, document.id, provider, commit=False)
         count = await index_document_chunks(document, chunks)
+        await session.commit()
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except (httpx.HTTPError, RuntimeError) as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Vector index unavailable"
         ) from exc
+    if provider.enabled:
+        active = {(chunk.embedding_dimensions, chunk.embedding_model) for chunk in chunks}
+        for dimension, model in previous - active:
+            try:
+                await delete_document_points(
+                    dimension, organization_id, workspace_id, document_id,
+                    model if model and model.startswith("local:") else None,
+                )
+            except (httpx.HTTPError, RuntimeError) as exc:
+                logger.warning("Old vector cleanup deferred (%s)", type(exc).__name__)
     return {"indexed_chunks": count}
 
 
@@ -427,4 +461,5 @@ async def search_workspace(
         request.limit,
         request.document_ids,
         request.page_numbers,
+        owner_id=user.id,
     )

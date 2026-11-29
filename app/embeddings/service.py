@@ -1,3 +1,4 @@
+from math import isfinite
 from uuid import UUID
 
 from sqlalchemy import select
@@ -38,23 +39,27 @@ async def generate_document_chunks(
         )
     ]
 
-    embeddings = (
-        await provider.embed([chunk.content for chunk in chunks])
-        if provider is not None and chunks
-        else []
-    )
-    if provider is not None and (
-        len(embeddings) != len(chunks)
-        or any(not vector or len(vector) != len(embeddings[0]) for vector in embeddings)
-    ):
-        raise RuntimeError("Embedding provider returned inconsistent results")
-
     existing = {
         (record.position, record.content, record.page_number, record.section_name): record
         for record in await session.scalars(
             select(DocumentChunk).where(DocumentChunk.document_id == document_id)
         )
     }
+    model = getattr(provider, "model", type(provider).__name__)
+    pending = [
+        position for position, chunk in enumerate(chunks)
+        if provider is not None and (
+            (record := existing.get((position, chunk.content, chunk.page_number, chunk.section_name)))
+            is None or record.embedding is None or record.embedding_model != model
+        )
+    ]
+    embeddings = await provider.embed([chunks[i].content for i in pending]) if pending else []
+    if len(embeddings) != len(pending) or any(
+        not vector or len(vector) != len(embeddings[0]) or not all(map(isfinite, vector))
+        for vector in embeddings
+    ):
+        raise RuntimeError("Embedding provider returned inconsistent results")
+    vectors = dict(zip(pending, embeddings, strict=True))
     document_chunks = []
     for position, chunk in enumerate(chunks):
         key = (position, chunk.content, chunk.page_number, chunk.section_name)
@@ -68,10 +73,10 @@ async def generate_document_chunks(
                 section_name=chunk.section_name,
             )
             session.add(record)
-        if provider is not None:
-            record.embedding = embeddings[position]
-            record.embedding_dimensions = len(embeddings[position])
-            record.embedding_model = getattr(provider, "model", type(provider).__name__)
+        if position in vectors:
+            record.embedding = vectors[position]
+            record.embedding_dimensions = len(vectors[position])
+            record.embedding_model = model
         document_chunks.append(record)
 
     for record in existing.values():

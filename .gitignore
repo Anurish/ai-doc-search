@@ -22,3 +22,12 @@ build/
 *.log
 .DS_Store
 Thumbs.db
+
+# Local data and model artifacts
+backups/
+models/
+.fastembed_cache/
+.huggingface/
+*.onnx
+*.safetensors
+*.sqlite3

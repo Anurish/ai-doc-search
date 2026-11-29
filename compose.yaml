@@ -63,6 +63,8 @@ services:
   migrate:
     build:
       context: .
+      args:
+        AI_EXTRAS: ${AI_EXTRAS:-}
     image: documind-api:local
     restart: "no"
     environment:
@@ -75,12 +77,11 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       QDRANT_API_KEY: ${QDRANT_API_KEY:?Set QDRANT_API_KEY in .env}
-      QDRANT_ENDPOINT: http://qdrant:6333
+      QDRANT_ENDPOINT: ${QDRANT_ENDPOINT:-http://qdrant:6333}
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?Set RUSTFS_ACCESS_KEY in .env}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?Set RUSTFS_SECRET_KEY in .env}
       RUSTFS_ENDPOINT: http://rustfs:9000
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     command: ["alembic", "upgrade", "head"]
     depends_on:
       postgres:
@@ -89,9 +90,28 @@ services:
   api:
     build:
       context: .
+      args:
+        AI_EXTRAS: ${AI_EXTRAS:-}
     image: documind-api:local
     restart: unless-stopped
+    volumes:
+      - model_cache:/models
     environment:
+      LLM_PROVIDER: ${LLM_PROVIDER:-disabled}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.1-flash-lite}
+      MAX_AGENT_ITERATIONS: ${MAX_AGENT_ITERATIONS:-4}
+      MAX_CONTEXT_TOKENS: ${MAX_CONTEXT_TOKENS:-4096}
+      MAX_OUTPUT_TOKENS: ${MAX_OUTPUT_TOKENS:-768}
+      AGENT_TIMEOUT: ${AGENT_TIMEOUT:-35}
+      REQUEST_TIMEOUT: ${REQUEST_TIMEOUT:-12}
+      REDACT_CLOUD_TEXT: ${REDACT_CLOUD_TEXT:-true}
+      DENSE_RELEVANCE_THRESHOLD: ${DENSE_RELEVANCE_THRESHOLD:-0.55}
+      LEXICAL_RELEVANCE_THRESHOLD: ${LEXICAL_RELEVANCE_THRESHOLD:-0.35}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+      EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-16}
+      CHUNK_SIZE: ${CHUNK_SIZE:-1000}
+      CHUNK_OVERLAP: ${CHUNK_OVERLAP:-200}
       POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
       POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
@@ -101,8 +121,7 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       QDRANT_API_KEY: ${QDRANT_API_KEY:?Set QDRANT_API_KEY in .env}
-      QDRANT_ENDPOINT: http://qdrant:6333
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      QDRANT_ENDPOINT: ${QDRANT_ENDPOINT:-http://qdrant:6333}
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?Set RUSTFS_ACCESS_KEY in .env}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?Set RUSTFS_SECRET_KEY in .env}
       RUSTFS_ENDPOINT: http://rustfs:9000
@@ -130,9 +149,17 @@ services:
   worker:
     build:
       context: .
+      args:
+        AI_EXTRAS: ${AI_EXTRAS:-}
     image: documind-api:local
     restart: unless-stopped
+    volumes:
+      - model_cache:/models
     environment:
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+      EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-16}
+      CHUNK_SIZE: ${CHUNK_SIZE:-1000}
+      CHUNK_OVERLAP: ${CHUNK_OVERLAP:-200}
       POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
       POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
@@ -142,8 +169,7 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       QDRANT_API_KEY: ${QDRANT_API_KEY:?Set QDRANT_API_KEY in .env}
-      QDRANT_ENDPOINT: http://qdrant:6333
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      QDRANT_ENDPOINT: ${QDRANT_ENDPOINT:-http://qdrant:6333}
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?Set RUSTFS_ACCESS_KEY in .env}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?Set RUSTFS_SECRET_KEY in .env}
       RUSTFS_ENDPOINT: http://rustfs:9000
@@ -178,3 +204,4 @@ volumes:
   redis_data:
   qdrant_data:
   rustfs_data:
+  model_cache:

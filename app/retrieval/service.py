@@ -6,13 +6,14 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.embeddings.providers import GeminiEmbeddingProvider
+from app.core.config import get_settings
+from app.embeddings.providers import LocalEmbeddingProvider
 from app.models.documents import Document, DocumentChunk, DocumentStatus
 from app.retrieval.hybrid import metadata_matches, reciprocal_rank_fusion, sparse_rank
 from app.retrieval.qdrant import dense_search
 from app.retrieval.relevance import validate_relevant_chunks
 from app.retrieval.rerank import Reranker
-from app.retrieval.sections import asks_for_skills, skill_section_chunks
+from app.retrieval.sections import requested_headings, section_chunks
 
 logger = logging.getLogger(__name__)
 
@@ -25,12 +26,18 @@ async def search_workspace_chunks(
     limit: int,
     document_ids: list[UUID] | None = None,
     page_numbers: list[int] | None = None,
+    *,
+    mode: str = "hybrid",
+    owner_id: UUID | None = None,
 ) -> list[dict[str, Any]]:
     candidate_limit = max(limit * 3, 10)
-    provider = GeminiEmbeddingProvider()
+    provider = LocalEmbeddingProvider()
     dense_results = []
     try:
-        embeddings = await provider.embed([query])
+        embeddings = (
+            await provider.embed([query], query=True)
+            if mode != "basic" and provider.enabled else []
+        )
         if embeddings:
             dense_results = await dense_search(
                 len(embeddings[0]),
@@ -40,6 +47,7 @@ async def search_workspace_chunks(
                 candidate_limit,
                 document_ids,
                 page_numbers,
+                model=provider.model,
             )
     except (httpx.HTTPError, RuntimeError) as exc:
         logger.debug("Dense retrieval unavailable (%s); using keyword search", type(exc).__name__)
@@ -61,6 +69,8 @@ async def search_workspace_chunks(
             Document.status == DocumentStatus.COMPLETED.value,
         )
     )
+    if owner_id is not None:
+        chunk_query = chunk_query.where(Document.uploader_id == owner_id)
     if document_ids:
         chunk_query = chunk_query.where(DocumentChunk.document_id.in_(document_ids))
     if page_numbers:
@@ -104,12 +114,14 @@ async def search_workspace_chunks(
             continue
         dense_candidates.append({**record, "score": result["score"]})
 
-    if asks_for_skills(query):
-        sections = skill_section_chunks(record["payload"] for record in records.values())
+    headings = requested_headings(query)
+    if mode != "semantic" and headings:
+        sections = section_chunks((record["payload"] for record in records.values()), headings)
         if sections:
             return sections[:limit]
 
-    sparse_ranked = sparse_rank(query, list(records.values()), candidate_limit)
+    sparse_ranked = ([] if mode == "semantic" else
+                     sparse_rank(query, list(records.values()), candidate_limit))
     fused = reciprocal_rank_fusion([dense_candidates, sparse_ranked], limit=candidate_limit * 2)
     reranked = await Reranker().rerank(query, fused, len(fused))
     evidence = [
@@ -120,7 +132,14 @@ async def search_workspace_chunks(
         }
         for result in reranked
     ]
-    relevant = validate_relevant_chunks(query, evidence)[:limit]
+    settings = get_settings()
+    relevant = validate_relevant_chunks(
+        query, evidence, settings.lexical_relevance_threshold, settings.dense_relevance_threshold
+    )[:limit]
     for item in relevant:
-        item.pop("_dense_score")
+        dense_score = item.pop("_dense_score")
+        item["_semantic_match"] = (
+            isinstance(dense_score, (int, float))
+            and dense_score >= settings.dense_relevance_threshold
+        )
     return relevant

@@ -18,6 +18,7 @@ export type DocumentItem = {
   id: string;
   organization_id: string;
   workspace_id: string;
+  processing_note?: string | null;
   original_filename: string;
   content_type: string;
   byte_size: number;
@@ -51,5 +52,8 @@ export type ChatMessage = {
   position: number;
   created_at: string;
   citations: Citation[];
+  research_mode?: string | null;
+  research_notice?: string | null;
+  research_steps?: string[];
   document_ids?: string[] | null;
 };

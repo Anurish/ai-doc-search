@@ -106,6 +106,8 @@ async def get_document_metadata(
     organization_id: UUID,
     workspace_id: UUID,
     document_ids: list[UUID],
+    *,
+    owner_id: UUID | None = None,
 ) -> list[Document]:
     query = select(Document).where(
         Document.organization_id == organization_id,
@@ -113,6 +115,8 @@ async def get_document_metadata(
     )
     if document_ids:
         query = query.where(Document.id.in_(document_ids))
+    if owner_id is not None:
+        query = query.where(Document.uploader_id == owner_id)
     query = query.order_by(Document.created_at.desc(), Document.original_filename)
     return list(await session.scalars(query))
 

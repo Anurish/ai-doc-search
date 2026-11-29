@@ -1,3 +1,4 @@
+from typing import Literal
 from datetime import datetime
 from uuid import UUID
 
@@ -61,6 +62,7 @@ class WorkspaceResponse(BaseModel):
 
 
 class DocumentResponse(BaseModel):
+    processing_note: str | None = None
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
@@ -141,9 +143,14 @@ class MessageResponse(BaseModel):
     created_at: datetime
     document_ids: list[UUID] | None = None
     citations: list[CitationResponse] = Field(default_factory=list)
+    research_mode: str | None = None
+    research_notice: str | None = None
+    research_steps: list[str] = Field(default_factory=list)
 
 
 class ChatRequest(BaseModel):
+    mode: Literal["basic", "semantic", "agent"] = "basic"
+    allow_cloud: bool = False
     question: str = Field(min_length=1, max_length=4000)
     limit: int = Field(default=5, ge=1, le=20)
     document_ids: list[UUID] | None = None

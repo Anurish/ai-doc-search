@@ -1,6 +1,8 @@
-﻿# DocuMind AI
+# DocuMind AI
 
 Run your own document workspace. Upload a PDF, Word document, Excel workbook, CSV, or PowerPoint presentation and ask questions with citations from your files.
+
+The app uses Next.js and FastAPI, with PostgreSQL for records, Redis for sessions and jobs, RustFS for uploads, and Qdrant for optional vectors.
 
 ## Install and run locally
 
@@ -43,7 +45,32 @@ Open [http://localhost:3000](http://localhost:3000), create an account, and crea
 
 Uploads, extracted text, accounts, and chat history are kept in Docker volumes on the computer running the app. These volumes belong to that installation. Other people cloning the repository get their own empty workspace.
 
-With `GEMINI_API_KEY` blank, chat uses local keyword search and extracts answers from matching passages. Configuring Gemini enables embeddings and answer generation and sends document text and queries to Google. Existing documents need to be reprocessed to gain embeddings.
+## Research modes
+
+| Mode | What runs | What leaves the machine |
+| --- | --- | --- |
+| Basic Search | Local keywords and cited excerpts | No document content |
+| Semantic Search | Local CPU embeddings, keywords, and Qdrant | No document content |
+| Agentic AI Research | Local retrieval and Gemini tool selection | Your question and selected excerpts, after per-question consent |
+
+Traditional RAG usually retrieves evidence once and answers. Agentic research can choose tools, retry with a narrower query, compare passages across files, or perform an evidence-backed calculation before answering. Citation identifiers and quotations are verified by the backend.
+
+Enable optional modes from the [deployment guide](docs/DEPLOYMENT_GUIDE.md). No local generative LLM or GPU is required. Optional embedding weights download on first use. Read [Gemini data terms](https://ai.google.dev/gemini-api/terms) before enabling cloud mode for real documents.
+
+```mermaid
+flowchart LR
+  Upload --> Extract[Local extraction]
+  Extract --> Search[Keyword and optional CPU embeddings]
+  Search --> Local[Cited local answers]
+  Search --> Agent[Optional Gemini agent with consent]
+  Agent --> Verify[Verified citations]
+```
+
+Try the [synthetic contracts CSV](examples/synthetic-contracts.csv) to explore basic search without uploading personal documents.
+
+![Basic Search with a cited answer from a synthetic contract](docs/screenshots/basic-search.png)
+
+See the [architecture diagrams](docs/ARCHITECTURE.md), [synthetic evaluation](docs/EVALUATION_REPORT.md), and [known limits](docs/RAG_AUDIT.md).
 
 ## Everyday commands
 
@@ -68,4 +95,5 @@ Keep the same project folder and `.env` when restarting. Adding `--volumes` to `
 
 - API reference at [http://localhost:8000/docs](http://localhost:8000/docs).
 - [Frontend development](frontend/README.md) for running Next.js outside Docker.
-- [Security audit](SECURITY_AUDIT.md) for production readiness and remaining risks. The supplied Compose configuration is for local use.
+- [Implementation report](docs/IMPLEMENTATION_REPORT.md) and [research API reference](docs/API.md).
+- [Security audit](docs/SECURITY_AUDIT.md) for production readiness and remaining risks. The supplied Compose configuration is for local use.

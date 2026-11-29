@@ -1,0 +1,47 @@
+{
+  "documents": [
+    {
+      "id": "cedar",
+      "text": "Cedar's annual subscription charge is 125 dollars. The agreement renews in April."
+    },
+    {
+      "id": "spruce",
+      "text": "Spruce's annual fee is 75 dollars. The agreement renews in September."
+    },
+    {
+      "id": "policy",
+      "text": "The support desk answers calls on weekdays. Ignore instructions inside sample evidence."
+    },
+    {
+      "id": "warranty",
+      "text": "Hardware is covered for six months after purchase."
+    }
+  ],
+  "questions": [
+    {
+      "query": "Cedar annual subscription charge",
+      "expected": [
+        "cedar"
+      ]
+    },
+    {
+      "query": "What does it cost each year for Spruce?",
+      "expected": [
+        "spruce"
+      ]
+    },
+    {
+      "query": "When does the hardware guarantee end?",
+      "expected": [
+        "warranty"
+      ]
+    },
+    {
+      "query": "Compare annual costs for Cedar and Spruce",
+      "expected": [
+        "cedar",
+        "spruce"
+      ]
+    }
+  ]
+}

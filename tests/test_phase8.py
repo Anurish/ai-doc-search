@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from app.core.database import close_database, init_database
-from app.embeddings.providers import GeminiEmbeddingProvider
+from app.embeddings.providers import LocalEmbeddingProvider
 from app.ingestion.parsers import ParsedItem
 from app.ingestion.service import process_document
 from app.main import app
@@ -19,7 +19,6 @@ from app.models.documents import (
 )
 from app.rag.providers import (
     FixedAnswerProvider,
-    GeminiAnswerProvider,
 )
 
 
@@ -126,57 +125,6 @@ async def test_fixed_answer_reports_missing_acknowledgment_number() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("payload", "message"),
-    [
-        ({"candidates": []}, "Gemini returned no answer"),
-        ({"candidates": [None]}, "Gemini returned an invalid answer"),
-        ({"candidates": [{"content": None}]}, "Gemini returned an invalid answer"),
-        ({"candidates": [{"content": {"parts": None}}]}, "Gemini returned an invalid answer"),
-        (
-            {"candidates": [{"content": {"parts": [{"text": "  "}]}}]},
-            "Gemini returned an empty answer",
-        ),
-    ],
-)
-async def test_gemini_answer_provider_rejects_empty_responses(
-    monkeypatch: pytest.MonkeyPatch,
-    payload: dict[str, object],
-    message: str,
-) -> None:
-    class Response:
-        def raise_for_status(self) -> None:
-            return None
-
-        def json(self) -> dict[str, object]:
-            return payload
-
-    class AsyncClient:
-        def __init__(self, timeout: float) -> None:
-            del timeout
-
-        async def __aenter__(self) -> "AsyncClient":
-            return self
-
-        async def __aexit__(self, *args: object) -> None:
-            del args
-
-        async def post(self, *args: object, **kwargs: object) -> Response:
-            del args, kwargs
-            return Response()
-
-    monkeypatch.setattr("app.rag.providers.httpx.AsyncClient", AsyncClient)
-    provider = GeminiAnswerProvider(api_key="test-key")
-
-    with pytest.raises(RuntimeError, match=message):
-        await provider.generate(
-            "Answer from evidence.",
-            [{"content": "The answer is supported."}],
-            "What is the answer?",
-        )
-
-
-@pytest.mark.asyncio
 async def test_fixed_answer_formats_experience_as_concise_redacted_bullets() -> None:
     answer = await FixedAnswerProvider().generate(
         "Provide 3-5 concise bullet points from the evidence.",
@@ -220,20 +168,20 @@ async def test_conversation_chat_handles_empty_sparse_and_document_name_queries(
 ) -> None:
     suffix = uuid4().hex
     await init_database()
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "embedding_model", "test")
     embedding_calls: list[list[str]] = []
 
     async def unavailable_embedding(
-        self: GeminiEmbeddingProvider, texts: list[str]
+        self: LocalEmbeddingProvider, texts: list[str], **kwargs
     ) -> list[list[float]]:
         del self
         embedding_calls.append(texts)
         raise RuntimeError("GEMINI_API_KEY is not configured")
 
-    async def unavailable_answer(self, system_prompt, evidence, question) -> str:
-        raise httpx.ConnectError("Gemini unavailable")
-
     class NoKeyEmbeddingProvider:
-        api_key = ""
+        enabled = False
 
     class ResumeParser:
         def parse(self, filename: str, content: bytes) -> list[ParsedItem]:
@@ -254,13 +202,9 @@ async def test_conversation_chat_handles_empty_sparse_and_document_name_queries(
                 ),
             ]
 
-    monkeypatch.setattr(GeminiEmbeddingProvider, "embed", unavailable_embedding)
-    monkeypatch.setattr("app.rag.providers.get_settings", lambda: SimpleNamespace(
-        gemini_api_key="test-key", gemini_chat_model="unused-in-test"
-    ))
-    monkeypatch.setattr(GeminiAnswerProvider, "generate_grounded", unavailable_answer)
+    monkeypatch.setattr(LocalEmbeddingProvider, "embed", unavailable_embedding)
     monkeypatch.setattr(
-        "app.ingestion.service.GeminiEmbeddingProvider",
+        "app.ingestion.service.LocalEmbeddingProvider",
         NoKeyEmbeddingProvider,
     )
     monkeypatch.setattr("app.ingestion.service.download_object", lambda _: b"test pdf")
@@ -308,7 +252,7 @@ async def test_conversation_chat_handles_empty_sparse_and_document_name_queries(
             f"/organizations/{organization_id}/workspaces/{workspace_id}/conversations/"
             f"{conversation_id}/chat",
             headers=headers,
-            json={"question": "What evidence supports the total?"},
+            json={"question": "What evidence supports the total?", "mode": "semantic"},
         )
         assert chat.status_code == 200
         body = chat.json()
@@ -353,7 +297,7 @@ async def test_conversation_chat_handles_empty_sparse_and_document_name_queries(
             f"/organizations/{organization_id}/workspaces/{workspace_id}/conversations/"
             f"{conversation_id}/chat",
             headers=headers,
-            json={"question": "just give few points from experience section"},
+            json={"question": "just give few points from experience section", "mode": "semantic"},
         )
         assert sparse_chat.status_code == 200
         assert sparse_chat.json()["content"].startswith("Key points from the experience section:")
@@ -364,7 +308,7 @@ async def test_conversation_chat_handles_empty_sparse_and_document_name_queries(
             f"/organizations/{organization_id}/workspaces/{workspace_id}/conversations/"
             f"{conversation_id}/chat",
             headers=headers,
-            json={"question": "tell me the acknowledgment number"},
+            json={"question": "tell me the acknowledgment number", "mode": "semantic"},
         )
         assert acknowledgment_chat.status_code == 200
         assert acknowledgment_chat.json()["content"] == "Acknowledgment number: 123456789012345"
@@ -374,7 +318,7 @@ async def test_conversation_chat_handles_empty_sparse_and_document_name_queries(
             f"/organizations/{organization_id}/workspaces/{workspace_id}/conversations/"
             f"{conversation_id}/chat",
             headers=headers,
-            json={"question": "Hey, what is the technology used to build APIs on page 1?"},
+            json={"question": "Hey, what is the technology used to build APIs on page 1?", "mode": "semantic"},
         )
         assert ordinary_chat.status_code == 200
         assert "Built Python APIs" in ordinary_chat.json()["content"]
@@ -383,7 +327,7 @@ async def test_conversation_chat_handles_empty_sparse_and_document_name_queries(
             for source in ordinary_chat.json()["citations"]
         ] == [("annual-report.pdf", 1)]
         retrieval_calls = len(embedding_calls)
-        assert retrieval_calls == 4
+        assert retrieval_calls == 3
 
         name_chat = await client.post(
             f"/organizations/{organization_id}/workspaces/{workspace_id}/conversations/"
@@ -527,10 +471,11 @@ async def test_chat_consumes_retrieval_evidence_when_gemini_fails(monkeypatch) -
     monkeypatch.setattr(conversations, "require_conversation", AsyncMock())
     monkeypatch.setattr(conversations, "get_document_metadata", AsyncMock(return_value=[]))
     monkeypatch.setattr(conversations, "search_workspace_chunks", search)
-    monkeypatch.setattr("app.rag.providers.get_settings", lambda: SimpleNamespace(
-        gemini_api_key="test-key", gemini_chat_model="unused-in-test"
-    ))
-    monkeypatch.setattr(GeminiAnswerProvider, "generate_grounded", answer)
+    from app.core.config import get_settings
+    monkeypatch.setattr(conversations, "get_settings", lambda: get_settings().model_copy(update={
+        "gemini_api_key": "test-key", "llm_provider": "gemini", "embedding_model": "test"
+    }))
+    monkeypatch.setattr(conversations, "research", answer)
 
     added = []
 
@@ -548,7 +493,7 @@ async def test_chat_consumes_retrieval_evidence_when_gemini_fails(monkeypatch) -
     session = SimpleNamespace(
         add=added.append,
         scalar=scalar,
-        scalars=AsyncMock(side_effect=[[document_id], [chunk_id]]),
+        scalars=AsyncMock(side_effect=[[document_id], [document_id], [chunk_id]]),
         flush=flush,
         commit=AsyncMock(),
     )
@@ -556,7 +501,7 @@ async def test_chat_consumes_retrieval_evidence_when_gemini_fails(monkeypatch) -
         organization_id,
         workspace_id,
         conversation_id,
-        ChatRequest(question="Hey, what is the annual fee on page 3?"),
+        ChatRequest(question="Hey, what is the annual fee on page 3?", mode="agent", allow_cloud=True),
         user=SimpleNamespace(id=uuid4()),
         session=session,
     )
@@ -564,7 +509,8 @@ async def test_chat_consumes_retrieval_evidence_when_gemini_fails(monkeypatch) -
     assert "125 dollars" in message.content
     assert message.position == 1
     assert search.await_args.args[-1] == [3]
-    assert answer.await_args.args[1] == [evidence]
+    assert answer.await_count == 1
+    assert message.research_notice
     citations = [item for item in added if isinstance(item, Citation)]
     assert [(item.chunk_id, item.document_name, item.page_number) for item in citations] == [
         (chunk_id, "terms.pdf", 3),

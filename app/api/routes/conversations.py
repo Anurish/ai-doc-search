@@ -1,8 +1,9 @@
 import logging
 import re
+from importlib.util import find_spec
 from uuid import UUID
 
-import httpx
+from httpx import HTTPError
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +17,7 @@ from app.api.schemas import (
     ConversationResponse,
     MessageResponse,
 )
+from app.core.config import get_settings
 from app.core.database import get_db_session
 from app.models.conversations import (
     Citation,
@@ -26,7 +28,9 @@ from app.models.conversations import (
 from app.models.documents import Document, DocumentChunk, DocumentStatus
 from app.models.identity import User
 from app.models.platform import AuditLog, UsageRecord
-from app.rag.providers import FixedAnswerProvider, GeminiAnswerProvider
+from app.rag.agent import research
+from app.rag.gateway import CloudGateway, CloudUnavailable
+from app.rag.providers import FixedAnswerProvider, compare_project_skills, related_semantic_passages
 from app.rag.routing import (
     CAPABILITY_QUERY,
     authorize_document_ids,
@@ -35,11 +39,29 @@ from app.rag.routing import (
     get_document_metadata,
 )
 from app.rag.scope import DocumentScope, resolve_document_scope
+from app.rag.travel import travel_rules
+from app.rag.totals import answer_total, total_parts
+from app.retrieval.sections import asks_for_project_skills, requested_headings
 from app.retrieval.service import search_workspace_chunks
 
 router = APIRouter(tags=["conversations"])
 
 logger = logging.getLogger(__name__)
+
+
+@router.get("/research/status")
+async def research_status(user: User = Depends(get_current_user)) -> dict[str, bool]:
+    settings = get_settings()
+    semantic = bool(settings.embedding_model and find_spec("fastembed"))
+    sdk = find_spec("google") and find_spec("google.genai")
+    return {
+        "semantic_configured": semantic,
+        "cloud_configured": bool(
+            semantic and settings.llm_provider == "gemini"
+            and settings.gemini_api_key and sdk
+        ),
+    }
+
 
 _DOCUMENT_OVERVIEW_QUERY = re.compile(
     r"^document[.!?]*$|\b(?:read|review|summari[sz]e|overview|describe|"
@@ -296,8 +318,9 @@ async def chat(
     scope = DocumentScope(
         previous if request.document_ids is None else request.document_ids, request.question
     )
+    documents: list[Document] = []
     if query_kind == "document":
-        documents = await get_document_metadata(session, organization_id, workspace_id, [])
+        documents = await get_document_metadata(session, organization_id, workspace_id, [], owner_id=user.id)
         scope = resolve_document_scope(request.question, documents, request.document_ids, previous)
     answer_question = scope.question
     direct_answer = None
@@ -316,9 +339,15 @@ async def chat(
             organization_id,
             workspace_id,
             scope.document_ids,
+            owner_id=user.id,
         )
         direct_answer = format_document_metadata(request.question, documents)
     evidence = []
+    settings = get_settings()
+    mode = "semantic" if request.mode != "basic" and settings.embedding_model else "basic"
+    notice = None
+    steps: list[str] = []
+    cloud_requests = cloud_tokens = 0
     if scope.clarification is not None:
         answer = scope.clarification
     elif direct_answer is not None:
@@ -329,26 +358,49 @@ async def chat(
         summarize = overview or _SUMMARY_QUERY.search(normalized) is not None
         page_numbers = list(dict.fromkeys(int(page) for page in _PAGE_QUERY.findall(normalized)))
 
-        if overview:
-            evidence = await document_overview_evidence(
-                answer_question,
-                organization_id,
-                workspace_id,
-                scope.document_ids,
-                request.limit,
-                session,
-                page_numbers,
+        async def owned_documents() -> list[UUID]:
+            query = select(Document.id).where(
+                Document.organization_id == organization_id,
+                Document.workspace_id == workspace_id,
+                Document.uploader_id == user.id,
+                Document.status == DocumentStatus.COMPLETED.value,
             )
-        else:
+            if scope.document_ids:
+                query = query.where(Document.id.in_(scope.document_ids))
+            return list(await session.scalars(query.order_by(Document.id).limit(100)))
+
+        async def search_owned(query: str, search_mode: str, document_ids: list[UUID]):
+            if not document_ids:
+                return []
+            return await search_workspace_chunks(
+                session, query, organization_id, workspace_id, request.limit,
+                document_ids, page_numbers, mode=search_mode, owner_id=user.id,
+            )
+
+        owned = await owned_documents()
+        scoped_documents = [doc for doc in documents if doc.id in owned]
+        travel = await travel_rules(request.question, scoped_documents, search_owned)
+        if travel is not None:
+            mode = "basic"
+        parts = total_parts(answer_question)
+        total = None
+        if parts and travel is None:
+            first = await search_owned(parts[0], "basic", owned)
+            second = await search_owned(parts[1], "basic", owned)
+            total = answer_total(parts, (first, second))
+            mode = "basic"
+        elif travel is None and overview:
+            if owned:
+                evidence = await document_overview_evidence(
+                    answer_question, organization_id, workspace_id, owned,
+                    request.limit, session, page_numbers,
+                )
+        elif travel is None:
             retrieval_query = _PAGE_QUERY.sub("", answer_question).strip()
-            evidence = await search_workspace_chunks(
-                session,
+            evidence = await search_owned(
                 retrieval_query,
-                organization_id,
-                workspace_id,
-                request.limit,
-                scope.document_ids,
-                page_numbers,
+                "hybrid" if mode == "semantic" and not requested_headings(retrieval_query) else "basic",
+                owned,
             )
 
         fixed_provider = FixedAnswerProvider()
@@ -364,17 +416,60 @@ async def chat(
         )
         if overview:
             system_prompt += " Provide a whole-document overview using the available passages."
-        provider = GeminiAnswerProvider() if evidence else None
-        if provider is not None and provider.api_key:
-            try:
-                result = await provider.generate_grounded(system_prompt, evidence, answer_question)
-            except (httpx.HTTPError, RuntimeError) as exc:
-                logger.warning(
-                    "Gemini answer unavailable (%s); using local evidence", type(exc).__name__
-                )
-                result = await fixed_provider.generate_grounded(system_prompt, evidence, answer_question)
-        else:
+        result = travel or total
+        if result is None and any(item.get("_section_match") for item in evidence):
             result = await fixed_provider.generate_grounded(system_prompt, evidence, answer_question)
+            if result.sources:
+                mode = "basic"
+            else:
+                result = None
+        comparison = None
+        if result is None and asks_for_project_skills(answer_question):
+            skills = await search_owned("technical skills", "basic", owned)
+            projects = await search_owned("projects", "basic", owned)
+            comparison = compare_project_skills(
+                [item for item in skills if item.get("_section_match")],
+                [item for item in projects if item.get("_section_match")],
+            )
+        local_result = result
+        if local_result is None:
+            local_result = comparison or await fixed_provider.generate_grounded(
+                system_prompt, evidence, answer_question,
+            )
+        if result is None and request.mode == "agent":
+            if not request.allow_cloud:
+                notice = "Cloud processing was not authorized. Used local search."
+            elif mode != "semantic" or settings.llm_provider != "gemini" or not settings.gemini_api_key:
+                notice = "Cloud research is unavailable. Used local search."
+            else:
+                gateway = CloudGateway(settings, request.allow_cloud)
+                try:
+                    outcome = await research(
+                        gateway, answer_question, owned_documents, search_owned,
+                        seed=[*local_result.sources, *evidence],
+                    )
+                    result, steps = outcome.answer, outcome.steps
+                    if result.sources:
+                        mode = "agent"
+                    elif local_result.sources:
+                        notice = "Gemini did not return a cited answer. Used local evidence."
+                except CloudUnavailable as exc:
+                    notice = f"{exc}. Used local search."
+                except TimeoutError:
+                    notice = "Gemini research timed out. Used local search."
+                except HTTPError:
+                    notice = "Could not reach Gemini. Used local search."
+                cloud_requests, cloud_tokens = gateway.requests, gateway.tokens
+        elif result is None and request.mode == "semantic" and mode == "basic":
+            notice = "Local embeddings are disabled. Used keyword search."
+        if result is None or (not result.sources and local_result.sources):
+            result = local_result
+            if comparison is not None:
+                mode = "basic"
+                if request.mode == "agent" and not notice:
+                    notice = "Used local section evidence for this comparison."
+        if mode == "semantic" and not result.sources:
+            result = related_semantic_passages(evidence, answer_question) or result
         answer = result.text
         evidence = result.sources
 
@@ -385,6 +480,7 @@ async def chat(
             select(Document.id)
             .where(
                 Document.id.in_(document_ids),
+                Document.uploader_id == user.id,
                 Document.organization_id == organization_id,
                 Document.workspace_id == workspace_id,
             )
@@ -457,7 +553,10 @@ async def chat(
             action="chat.answer",
             resource_type="conversation",
             resource_id=str(conversation_id),
-            details={"message_id": str(assistant_message.id), "citations": len(evidence)},
+            details={
+                "message_id": str(assistant_message.id), "citations": len(evidence),
+                "mode": mode, "cloud_requests": cloud_requests, "cloud_tokens": cloud_tokens,
+            },
         )
     )
     await session.commit()
@@ -468,4 +567,7 @@ async def chat(
     )
     if message is None:
         raise RuntimeError("Assistant message could not be reloaded")
+    message.research_mode = mode
+    message.research_notice = notice
+    message.research_steps = steps
     return message

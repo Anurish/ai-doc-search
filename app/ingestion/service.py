@@ -9,7 +9,7 @@ import app.models.identity  # noqa: F401
 from app.core import database as database_module
 from app.core.database import init_database
 from app.core.storage import download_object
-from app.embeddings.providers import GeminiEmbeddingProvider
+from app.embeddings.providers import LocalEmbeddingProvider
 from app.embeddings.service import generate_document_chunks
 from app.ingestion.parsers import get_parser
 from app.models.documents import (
@@ -25,6 +25,10 @@ from app.retrieval.qdrant import upsert_points
 logger = logging.getLogger(__name__)
 
 
+class NoSearchableText(ValueError):
+    pass
+
+
 async def index_document_chunks(
     document: Document,
     chunks: list[DocumentChunk],
@@ -35,6 +39,11 @@ async def index_document_chunks(
     dimensions = {chunk.embedding_dimensions for chunk in chunks}
     if len(dimensions) != 1 or None in dimensions:
         raise ValueError("Document chunks use inconsistent embedding dimensions")
+
+    models = {chunk.embedding_model for chunk in chunks}
+    if len(models) != 1:
+        raise ValueError("Document chunks use inconsistent embedding models")
+    model = next(iter(models))
 
     points = []
     for chunk in chunks:
@@ -53,11 +62,15 @@ async def index_document_chunks(
                     "chunk_id": str(chunk.id),
                     "page_number": chunk.page_number,
                     "section_name": chunk.section_name,
-                    "content": chunk.content,
+                    "embedding_model": model,
                 },
             }
         )
-    await upsert_points(next(iter(dimensions)), points)
+    dimension = next(iter(dimensions))
+    if model and model.startswith("local:"):
+        await upsert_points(dimension, points, model)
+    else:
+        await upsert_points(dimension, points)
     return len(points)
 
 
@@ -126,12 +139,12 @@ async def process_document(document_id: UUID, attempt: int = 1) -> None:
                 )
 
             await session.flush()
-            provider = GeminiEmbeddingProvider()
+            provider = LocalEmbeddingProvider()
             try:
                 chunks = await generate_document_chunks(
                     session,
                     document_id,
-                    provider if provider.api_key else None,
+                    provider if provider.enabled else None,
                     commit=False,
                 )
             except (httpx.HTTPError, RuntimeError) as exc:
@@ -143,9 +156,12 @@ async def process_document(document_id: UUID, attempt: int = 1) -> None:
                 chunks = await generate_document_chunks(session, document_id, commit=False)
 
             if not chunks:
-                raise ValueError("No searchable text was extracted from this document")
+                raise NoSearchableText()
 
-            if provider.api_key and all(chunk.embedding is not None for chunk in chunks):
+            if provider.enabled and all(
+                chunk.embedding is not None and chunk.embedding_model == provider.model
+                for chunk in chunks
+            ):
                 try:
                     await index_document_chunks(document, chunks)
                 except (httpx.HTTPError, RuntimeError, ValueError) as exc:
@@ -159,7 +175,7 @@ async def process_document(document_id: UUID, attempt: int = 1) -> None:
             document.status = DocumentStatus.COMPLETED.value
             job.status = "completed"
             await session.commit()
-        except Exception:
+        except Exception as exc:
             await session.rollback()
             document = await session.get(Document, document_id, with_for_update=True)
             job = await session.get(ProcessingJob, job_id)
@@ -170,6 +186,9 @@ async def process_document(document_id: UUID, attempt: int = 1) -> None:
             ):
                 document.status = DocumentStatus.FAILED.value
                 job.status = "failed"
-                job.error = "Document processing failed"
+                job.error = (
+                    "No searchable text was extracted. Scanned PDFs require OCR."
+                    if isinstance(exc, NoSearchableText) else "Document processing failed"
+                )
                 await session.commit()
             raise

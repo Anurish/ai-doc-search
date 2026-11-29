@@ -24,6 +24,10 @@ dependencies = [
     "uvicorn[standard]==0.41.0",
 ]
 
+[project.optional-dependencies]
+semantic = ["fastembed==0.9.1"]
+agent = ["google-genai==2.34.0"]
+
 [dependency-groups]
 dev = [
     "pytest==9.0.3",

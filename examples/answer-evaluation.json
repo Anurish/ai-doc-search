@@ -1,0 +1,153 @@
+{
+  "documents": {
+    "policy": {
+      "path": "samples/Cedarworks-Company-Policy.pdf"
+    },
+    "travel": {
+      "filename": "Travel-Memo.csv",
+      "text": "The fictional travel memo sets a meal reimbursement cap of $75 per day for overnight trips."
+    },
+    "projects": {
+      "filename": "Project-Notes.csv",
+      "text": "Cedar Dashboard processed sales reports using Python and SQL. Spruce Portal used React to display support tickets."
+    }
+  },
+  "cases": [
+    {
+      "id": "leave-days",
+      "question": "How many paid annual leave days do full-time employees receive?",
+      "documents": [
+        "policy"
+      ],
+      "expected": [
+        "18"
+      ],
+      "agent": false
+    },
+    {
+      "id": "carryover",
+      "question": "When does carried-over leave expire?",
+      "documents": [
+        "policy"
+      ],
+      "expected": [
+        "March 31"
+      ],
+      "agent": true
+    },
+    {
+      "id": "lost-laptop",
+      "question": "After a laptop goes missing, how soon should IT be notified?",
+      "documents": [
+        "policy"
+      ],
+      "expected": [
+        "one hour"
+      ],
+      "agent": true
+    },
+    {
+      "id": "travel-two-rules",
+      "question": "What is the daily meal cap and what expense amount requires an itemized receipt?",
+      "documents": [
+        "policy"
+      ],
+      "expected": [
+        "$60",
+        "$25"
+      ],
+      "agent": true
+    },
+    {
+      "id": "benefits-total",
+      "question": "How much can a full-time employee claim for home-office equipment and approved training in total, assuming both benefits are available and approved?",
+      "documents": [
+        "policy"
+      ],
+      "expected": [
+        "$300",
+        "$750",
+        "$1,050",
+        "24 months",
+        "annual"
+      ],
+      "agent": true
+    },
+    {
+      "id": "training-eligibility",
+      "question": "How long must an employee wait after joining before they qualify for training funds?",
+      "documents": [
+        "policy"
+      ],
+      "expected": [
+        "90"
+      ],
+      "agent": true
+    },
+    {
+      "id": "missing-parental",
+      "question": "Does the policy offer paid parental leave?",
+      "documents": [
+        "policy"
+      ],
+      "expected": [],
+      "agent": true
+    },
+    {
+      "id": "remote-exception",
+      "question": "Who must approve working remotely from a foreign country?",
+      "documents": [
+        "policy"
+      ],
+      "expected": [
+        "HR",
+        "IT"
+      ],
+      "agent": false
+    },
+    {
+      "id": "receipt-window",
+      "question": "When must employees submit an expense claim after the trip ends?",
+      "documents": [
+        "policy"
+      ],
+      "expected": [
+        "15 calendar days"
+      ],
+      "agent": false
+    },
+    {
+      "id": "travel-conflict",
+      "question": "Compare the daily meal reimbursement caps in the Cedarworks policy and the travel memo.",
+      "documents": [
+        "policy",
+        "travel"
+      ],
+      "expected": [
+        "$60",
+        "$75"
+      ],
+      "agent": true
+    },
+    {
+      "id": "project-python",
+      "question": "Which project used Python to process sales reports?",
+      "documents": [
+        "projects"
+      ],
+      "expected": [
+        "Cedar Dashboard"
+      ],
+      "agent": false
+    },
+    {
+      "id": "missing-project-budget",
+      "question": "What was the approved budget for the Cedar Dashboard project?",
+      "documents": [
+        "projects"
+      ],
+      "expected": [],
+      "agent": false
+    }
+  ]
+}

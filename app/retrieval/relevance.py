@@ -14,6 +14,7 @@ def validate_relevant_chunks(
     query: str,
     evidence: list[dict[str, Any]],
     threshold: float = 0.35,
+    dense_threshold: float = 0.55,
 ) -> list[dict[str, Any]]:
     relevant = []
     if not query_terms(query):
@@ -25,7 +26,7 @@ def validate_relevant_chunks(
         lexical = relevance_score(query, content)
         dense_score = item.get("_dense_score")
         if lexical >= threshold or (
-            isinstance(dense_score, (int, float)) and dense_score >= 0.55
+            isinstance(dense_score, (int, float)) and dense_score >= dense_threshold
         ):
             relevant.append(item)
     return relevant

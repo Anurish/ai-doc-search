@@ -101,7 +101,15 @@ export function ChatTurn({ message, documents }: { message: ChatMessage; documen
   }
   return (
     <article className="chatMessage assistant" aria-label="DocuMind answer">
+      {message.research_notice && <p role="status">{message.research_notice}</p>}
+      {!!message.research_steps?.length && (
+        <details><summary>Research activity</summary>
+          <ul>{message.research_steps.map((step, index) => <li key={index}>{step}</li>)}</ul>
+        </details>
+      )}
+
       <div className="answerByline"><span aria-hidden="true" className="assistantMark">D</span>DocuMind</div>
+      {message.research_mode === "agent" && <small>AI interpretation with verified excerpts</small>}
       <AnswerText text={message.content} />
       {message.citations?.length > 0 && (
         <div className="citationList">

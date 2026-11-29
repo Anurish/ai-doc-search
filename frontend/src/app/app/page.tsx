@@ -13,6 +13,9 @@ import type {
   Workspace,
 } from "@/lib/types";
 
+type ResearchMode = "basic" | "semantic" | "agent";
+type ResearchStatus = { semantic_configured: boolean; cloud_configured: boolean };
+
 type Tab = "documents" | "chat";
 
 export default function WorkspacePage() {
@@ -37,6 +40,10 @@ export default function WorkspacePage() {
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
+  const [researchMode, setResearchMode] = useState<ResearchMode>("basic");
+  const [cloudConsent, setCloudConsent] = useState(false);
+  const [researchStatus, setResearchStatus] = useState<ResearchStatus>();
+  const [indexingId, setIndexingId] = useState<string | null>(null);
   const [loadingWorkspace, setLoadingWorkspace] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [loadedWorkspaceKey, setLoadedWorkspaceKey] = useState("");
@@ -49,6 +56,14 @@ export default function WorkspacePage() {
   const composerFormRef = useRef<HTMLFormElement>(null);
   const conversationIdRef = useRef(conversationId);
   const userId = user?.id;
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    api.get<ResearchStatus>("/research/status")
+      .then((status) => { if (active) setResearchStatus(status); })
+      .catch(() => { if (active) setResearchStatus(undefined); });
+    return () => { active = false; };
+  }, [userId]);
   const selectionStorageKey = userId ? `documind_selection_${userId}` : null;
   const selectionReady = selectionStorageKey !== null && selectionLoadedFor === selectionStorageKey;
   const workspaceKey = `${organizationId}:${workspaceId}`;
@@ -383,10 +398,29 @@ export default function WorkspacePage() {
     }
   }
 
+  async function reindexDocument(document: DocumentItem) {
+    if (indexingId) return;
+    setIndexingId(document.id);
+    setError("");
+    try {
+      await api.post(`/organizations/${organizationId}/workspaces/${workspaceId}/documents/${document.id}/index`, {});
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not re-index this document.");
+    } finally {
+      setIndexingId(null);
+    }
+  }
+
   async function sendQuestion(event: FormEvent) {
     event.preventDefault();
     if (sending || loadingMessages || !userId || !organizationId || !workspaceId || !conversationId || !question.trim()) return;
     const sentQuestion = question.trim();
+    const allowCloud = researchMode === "agent" && cloudConsent;
+    if (researchMode === "agent" && !allowCloud) {
+      setError("Authorize Gemini for this question or choose a local mode.");
+      return;
+    }
+    setCloudConsent(false);
     setQuestion("");
     setPendingQuestion(sentQuestion);
     setSending(true);
@@ -396,6 +430,8 @@ export default function WorkspacePage() {
         `/organizations/${organizationId}/workspaces/${workspaceId}/conversations/${conversationId}/chat`,
         {
           question: sentQuestion,
+          mode: researchMode,
+          allow_cloud: allowCloud,
           limit: 5,
           ...(scopeOverride !== null && { document_ids: scopeOverride }),
         },
@@ -580,10 +616,16 @@ export default function WorkspacePage() {
               ) : (
                 <div className="documentList">
                   {visibleDocuments.map((document) => (
-                    <article className="documentRow" key={document.id}>
+                    <article className={`documentRow${researchStatus?.semantic_configured && document.status === "completed" ? " withReindex" : ""}`} key={document.id}>
                       <div className="fileIcon">{document.original_filename.split(".").pop()?.toUpperCase().slice(0, 4)}</div>
                       <div className="fileInfo"><strong title={document.original_filename}>{document.original_filename}</strong><small>{(document.byte_size / 1024).toFixed(1)} KB</small></div>
-                      <span className={`statusBadge status-${document.status}`}>{document.status}</span>
+                      <span className={`statusBadge status-${document.status}`} title={document.processing_note ?? undefined}>
+                        {indexingId === document.id ? "Indexing" : document.processing_note ? "OCR required" : document.status}
+                      </span>
+                      {researchStatus?.semantic_configured && document.status === "completed" && (
+                        <button className="iconButton" type="button" disabled={indexingId !== null}
+                          onClick={() => reindexDocument(document)} aria-label={`Re-index ${document.original_filename}`} title="Re-index">?</button>
+                      )}
                       <button className="iconButton" onClick={() => downloadDocument(document)} title="Download" aria-label={`Download ${document.original_filename}`}>↓</button>
                       <button className="iconButton danger" onClick={() => deleteDocument(document)} title="Delete" aria-label={`Delete ${document.original_filename}`}>×</button>
                     </article>
@@ -649,6 +691,25 @@ export default function WorkspacePage() {
                 <h2>Document chat</h2>
                 <ScopePicker documents={documents} selected={searchScope} onChange={setScopeOverride} disabled={composerDisabled} />
               </header>
+              <div className="researchControls">
+                <label>Mode{" "}
+                  <select value={researchMode} disabled={sending} onChange={(event) => {
+                    setResearchMode(event.target.value as ResearchMode);
+                    setCloudConsent(false);
+                  }}>
+                    <option value="basic">Basic search</option>
+                    <option value="semantic" disabled={!researchStatus?.semantic_configured}>Semantic search</option>
+                    <option value="agent" disabled={!researchStatus?.cloud_configured}>Agentic AI research</option>
+                  </select>
+                </label>
+                {researchMode === "agent" && (
+                  <label><input type="checkbox" checked={cloudConsent} disabled={sending}
+                    onChange={(event) => setCloudConsent(event.target.checked)} />
+                    Allow Gemini to receive this question and selected excerpts for this request.
+                  </label>
+                )}
+                {researchStatus && !researchStatus.cloud_configured && <small>Cloud research unavailable</small>}
+              </div>
               <div className="chatMessages" ref={messagesPaneRef}>
                 {loadingMessages || loadingWorkspace ? (
                   <div className="chatEmpty" role="status"><span className="loadingSpinner" /><h2>{loadingWorkspace ? "Loading workspace" : "Restoring conversation"}</h2><p>Loading saved messages and sources…</p></div>

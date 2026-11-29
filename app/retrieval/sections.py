@@ -3,10 +3,11 @@
 from app.retrieval.hybrid import query_terms
 
 SKILLS_HEADINGS = {"skills", "technical skills", "core skills", "technical competencies"}
-SECTION_HEADINGS = SKILLS_HEADINGS | {
+PROJECT_HEADINGS = {"projects", "key projects", "personal projects", "academic projects"}
+SECTION_HEADINGS = SKILLS_HEADINGS | PROJECT_HEADINGS | {
     "certifications", "education", "experience", "professional experience",
-    "projects", "summary", "work experience", "professional summary", "achievements",
-    "personal projects", "academic projects", "languages", "interests",
+    "summary", "work experience", "professional summary", "achievements",
+    "languages", "interests",
 }
 SKILLS_QUERY_TERMS = {
     "skill", "skills", "technical", "competency", "competencies",
@@ -22,8 +23,23 @@ def asks_for_skills(question: str) -> bool:
     )
 
 
-def skill_section_chunks(evidence):
-    """Keep each excerpt attached to its original chunk and page."""
+def requested_headings(question: str) -> set[str]:
+    if asks_for_skills(question):
+        return SKILLS_HEADINGS
+    text = re.sub(r"\bpage\s+\d+\b", "", question.casefold()).strip(" .?!:")
+    text = " ".join(text.split())
+    text = re.sub(r"^(?:show me|tell me|give me|read|extract|what is)\s+(?:the\s+)?", "", text)
+    text = re.sub(r"\s+(?:section|from (?:the |my )?(?:resume|cv))$", "", text)
+    if text in PROJECT_HEADINGS:
+        return PROJECT_HEADINGS
+    if text in {"professional summary", "work experience", "professional experience",
+                "education", "certifications", "achievements"}:
+        return {text}
+    return set()
+
+
+def section_chunks(evidence, headings):
+    """Keep relevant section text attached to its original chunk and page."""
     passages = []
     active = False
     scope = None
@@ -34,19 +50,16 @@ def skill_section_chunks(evidence):
             scope = current_scope
         selected = []
         for line in str(item["content"]).splitlines():
-            heading = re.sub(r"\s+", " ", line.strip()).casefold().rstrip(":").strip()
+            heading = " ".join(line.casefold().strip().rstrip(":").split())
             if heading in SECTION_HEADINGS:
-                if active and heading not in SKILLS_HEADINGS:
-                    break
-                active = heading in SKILLS_HEADINGS
-                continue
-            if active and line.strip():
+                active = heading in headings
+            elif active and line.strip():
                 selected.append(line.strip())
-        else:
-            if selected:
-                passages.append({**item, "content": "\n".join(selected), "_skills_section": True})
-            continue
         if selected:
-            passages.append({**item, "content": "\n".join(selected), "_skills_section": True})
-        active = False
+            passages.append({**item, "content": "\n".join(selected), "_section_match": True})
     return passages
+
+
+def asks_for_project_skills(question: str) -> bool:
+    terms = query_terms(question)
+    return bool(terms & {"project", "projects"}) and bool(terms & {"skill", "skills"})

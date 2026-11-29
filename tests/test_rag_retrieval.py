@@ -66,12 +66,15 @@ def test_chunking_bounds_a_long_unit_after_a_short_one_and_keeps_line_breaks() -
 async def test_search_uses_keyword_results_when_dense_retrieval_fails(
     monkeypatch, unavailable,
 ) -> None:
+    from app.core.config import get_settings
+    monkeypatch.setattr(get_settings(), "embedding_model", "test")
+
     async def fail(*args, **kwargs):
         raise httpx.ConnectError("service unavailable")
 
     embedding = AsyncMock(return_value=[[1.0]])
     monkeypatch.setattr(
-        service.GeminiEmbeddingProvider, "embed", fail if unavailable == "embeddings" else embedding
+        service.LocalEmbeddingProvider, "embed", fail if unavailable == "embeddings" else embedding
     )
     monkeypatch.setattr(service, "dense_search", fail)
     document_id = uuid4()
@@ -97,7 +100,9 @@ async def test_search_uses_keyword_results_when_dense_retrieval_fails(
 
 async def test_dense_search_uses_live_chunks_and_discards_stale_points(monkeypatch) -> None:
     organization_id, workspace_id, document_id, chunk_id = (uuid4() for _ in range(4))
-    model = service.GeminiEmbeddingProvider().model
+    from app.core.config import get_settings
+    monkeypatch.setattr(get_settings(), "embedding_model", "test")
+    model = service.LocalEmbeddingProvider().model
 
     def point(identifier, score, **metadata):
         return {
@@ -119,7 +124,7 @@ async def test_dense_search_uses_live_chunks_and_discards_stale_points(monkeypat
         point(chunk_id, 0.97, page_number=1),
         point(chunk_id, 0.80),
     ])
-    monkeypatch.setattr(service.GeminiEmbeddingProvider, "embed", AsyncMock(return_value=[[1.0]]))
+    monkeypatch.setattr(service.LocalEmbeddingProvider, "embed", AsyncMock(return_value=[[1.0]]))
     monkeypatch.setattr(service, "dense_search", dense)
     row = SimpleNamespace(
         id=chunk_id, document_id=document_id, original_filename="office.pdf",
