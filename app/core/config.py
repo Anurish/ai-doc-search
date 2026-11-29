@@ -1,0 +1,75 @@
+from functools import lru_cache
+from pathlib import Path
+from urllib.parse import quote
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=Path(__file__).resolve().parents[2] / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore", hide_input_in_errors=True,
+    )
+
+    app_name: str = "DocuMind AI"
+    environment: str = "local"
+    postgres_db: str = Field(validation_alias="POSTGRES_DB")
+    postgres_user: str = Field(validation_alias="POSTGRES_USER")
+    postgres_password: str = Field(validation_alias="POSTGRES_PASSWORD")
+    postgres_host: str = Field(default="127.0.0.1", validation_alias="POSTGRES_HOST")
+    postgres_port: int = Field(default=5433, validation_alias="POSTGRES_PORT")
+    jwt_secret: str = Field(min_length=1, validation_alias="JWT_SECRET", repr=False)
+    access_token_minutes: int = Field(default=60, gt=0, le=60)
+    rustfs_endpoint: str = Field(
+        default="http://127.0.0.1:9000",
+        validation_alias="RUSTFS_ENDPOINT",
+    )
+    rustfs_access_key: str = Field(validation_alias="RUSTFS_ACCESS_KEY")
+    rustfs_secret_key: str = Field(validation_alias="RUSTFS_SECRET_KEY")
+    rustfs_bucket: str = "documind"
+    rustfs_region: str = "us-east-1"
+    max_upload_bytes: int = 100 * 1024 * 1024
+    redis_host: str = Field(default="127.0.0.1", validation_alias="REDIS_HOST")
+    redis_port: int = Field(default=6379, validation_alias="REDIS_PORT")
+    redis_password: str = Field(validation_alias="REDIS_PASSWORD")
+    document_queue_name: str = "documind:documents"
+    gemini_api_key: str = Field(default="", validation_alias="GEMINI_API_KEY")
+    gemini_embedding_model: str = "gemini-embedding-001"
+    gemini_chat_model: str = "gemini-2.5-flash"
+    qdrant_endpoint: str = Field(
+        default="http://127.0.0.1:6333",
+        validation_alias="QDRANT_ENDPOINT",
+    )
+    qdrant_api_key: str = Field(validation_alias="QDRANT_API_KEY")
+    chunk_size: int = 1000
+    chunk_overlap: int = 200
+    cors_origins: str = "http://127.0.0.1:3000,http://localhost:3000"
+
+    @model_validator(mode="after")
+    def validate_production_auth(self):
+        if self.environment.lower() == "production":
+            if len(self.jwt_secret.encode()) < 32:
+                raise ValueError("Production JWT signing requires at least 32 bytes")
+            origins = [origin.strip() for origin in self.cors_origins.split(",")]
+            if any(not origin.startswith("https://") or "*" in origin for origin in origins):
+                raise ValueError("Production CORS requires explicit HTTPS origins")
+        return self
+
+    @property
+    def redis_url(self) -> str:
+        password = quote(self.redis_password, safe="")
+        return f"redis://:{password}@{self.redis_host}:{self.redis_port}/0"
+
+    @property
+    def database_url(self) -> str:
+        return (
+            f"postgresql+asyncpg://{quote(self.postgres_user, safe='')}:{quote(self.postgres_password, safe='')}"
+            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
+        )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

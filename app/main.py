@@ -1,0 +1,67 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api.dependencies import get_current_user
+from app.api.routes.health import router as health_router
+from app.api.routes.auth import router as auth_router
+from app.api.routes.organizations import router as organizations_router
+from app.api.routes.workspaces import router as workspaces_router
+from app.api.routes.documents import router as documents_router
+from app.api.routes.conversations import router as conversations_router
+from app.api.routes.intelligence import router as intelligence_router
+from app.api.routes.workflows import router as workflows_router
+from app.core.database import close_database, init_database
+from app.core.middleware import ObservabilityMiddleware
+from app.core.config import get_settings
+from app.api.routes.platform import router as platform_router
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    await init_database()
+    try:
+        yield
+    finally:
+        await close_database()
+
+
+app = FastAPI(
+    title="DocuMind AI",
+    version="0.2.0",
+    lifespan=lifespan,
+)
+
+@app.exception_handler(RequestValidationError)
+async def handle_validation_error(request: Request, exc: RequestValidationError):
+    if request.url.path.startswith("/auth/"):
+        return JSONResponse(status_code=422, content={"detail": "Invalid authentication input"})
+    return await request_validation_exception_handler(request, exc)
+
+
+settings = get_settings()
+app.add_middleware(ObservabilityMiddleware)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[origin.strip() for origin in settings.cors_origins.split(",")],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+)
+
+app.include_router(health_router)
+app.include_router(auth_router)
+protected_router = APIRouter(dependencies=[Depends(get_current_user)])
+protected_router.include_router(organizations_router)
+protected_router.include_router(workspaces_router)
+protected_router.include_router(documents_router)
+protected_router.include_router(conversations_router)
+protected_router.include_router(intelligence_router)
+protected_router.include_router(workflows_router)
+protected_router.include_router(platform_router)
+app.include_router(protected_router)

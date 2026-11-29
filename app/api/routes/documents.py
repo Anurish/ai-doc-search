@@ -1,0 +1,430 @@
+import logging
+from hashlib import sha256
+from io import BytesIO
+from mimetypes import guess_type
+from pathlib import PurePosixPath
+from urllib.parse import quote
+from uuid import UUID, uuid4
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
+from fastapi.responses import Response
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
+
+from app.api.dependencies import get_current_user
+from app.api.routes.organizations import require_org_member
+from app.api.schemas import (
+    DenseSearchRequest,
+    DocumentChunkResponse,
+    DocumentResponse,
+    ExtractedSectionResponse,
+)
+from app.core.config import get_settings
+from app.core.database import get_db_session
+from app.core.storage import delete_object, download_object, upload_object
+from app.embeddings.providers import GeminiEmbeddingProvider
+from app.embeddings.service import generate_document_chunks
+from app.ingestion.queue import enqueue_document
+from app.ingestion.service import index_document_chunks
+from app.ingestion.validation import OOXML_MAIN_PARTS, matches_document_format
+from app.models.documents import (
+    Document,
+    DocumentChunk,
+    DocumentStatus,
+    DocumentVersion,
+    ExtractedSection,
+    ProcessingJob,
+)
+from app.models.identity import User, Workspace, WorkspaceMember
+from app.rag.routing import authorize_document_ids
+from app.retrieval.qdrant import delete_document_points
+from app.retrieval.service import search_workspace_chunks
+
+router = APIRouter(tags=["documents"])
+
+logger = logging.getLogger(__name__)
+
+ALLOWED_EXTENSIONS = {".pdf", ".csv", *OOXML_MAIN_PARTS}
+
+
+async def require_workspace_access(
+    organization_id: UUID,
+    workspace_id: UUID,
+    user: User,
+    session: AsyncSession,
+) -> Workspace:
+    await require_org_member(organization_id, user, session)
+    workspace = await session.scalar(
+        select(Workspace).where(
+            Workspace.id == workspace_id,
+            Workspace.organization_id == organization_id,
+            Workspace.is_active.is_(True),
+        )
+    )
+    if workspace is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    membership = await session.scalar(
+        select(WorkspaceMember).where(
+            WorkspaceMember.workspace_id == workspace_id,
+            WorkspaceMember.user_id == user.id,
+        )
+    )
+    if membership is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Workspace access denied")
+    return workspace
+
+
+@router.post(
+    "/organizations/{organization_id}/workspaces/{workspace_id}/documents",
+    response_model=DocumentResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_document(
+    organization_id: UUID,
+    workspace_id: UUID,
+    file: UploadFile,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> Document:
+    await require_workspace_access(organization_id, workspace_id, user, session)
+
+    filename = PurePosixPath((file.filename or "document").replace("\\", "/")).name
+    if len(filename) > 255 or any(ord(character) < 32 or ord(character) == 127 for character in filename):
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    extension = PurePosixPath(filename).suffix.lower()
+    if extension not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail="File type not allowed"
+        )
+
+    content = await file.read(get_settings().max_upload_bytes + 1)
+    if len(content) > get_settings().max_upload_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="File too large"
+        )
+    if not content:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File is empty")
+
+    if not await run_in_threadpool(matches_document_format, extension, content):
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="File content does not match a supported document format",
+        )
+
+    checksum = sha256(content).hexdigest()
+    document_id = uuid4()
+    object_key = (
+        f"organizations/{organization_id}/workspaces/{workspace_id}"
+        f"/documents/{document_id}/{filename}"
+    )
+    content_type = guess_type(filename)[0] or "application/octet-stream"
+
+    document = Document(
+        id=document_id,
+        organization_id=organization_id,
+        workspace_id=workspace_id,
+        uploader_id=user.id,
+        original_filename=filename,
+        content_type=content_type,
+        byte_size=len(content),
+        sha256=checksum,
+        status=DocumentStatus.UPLOADED.value,
+    )
+    session.add(document)
+    await session.flush()
+
+    version = DocumentVersion(
+        document_id=document.id,
+        version_number=1,
+        object_key=object_key,
+        byte_size=len(content),
+        sha256=checksum,
+    )
+    job = ProcessingJob(
+        document_id=document.id,
+        status="queued",
+        attempt=1,
+    )
+    session.add_all([version, job])
+
+    try:
+        upload_object(object_key, BytesIO(content), content_type)
+        await session.commit()
+    except Exception:
+        await session.rollback()
+        raise
+
+    try:
+        enqueue_document(str(document.id))
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Document uploaded but processing queue unavailable",
+        ) from None
+
+    await session.refresh(document)
+    return document
+
+
+@router.get(
+    "/organizations/{organization_id}/workspaces/{workspace_id}/documents",
+    response_model=list[DocumentResponse],
+)
+async def list_documents(
+    organization_id: UUID,
+    workspace_id: UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[Document]:
+    await require_workspace_access(organization_id, workspace_id, user, session)
+    documents = await session.scalars(
+        select(Document)
+        .where(
+            Document.organization_id == organization_id,
+            Document.workspace_id == workspace_id,
+        )
+        .order_by(Document.created_at.desc())
+    )
+    return list(documents)
+
+
+@router.get(
+    "/organizations/{organization_id}/workspaces/{workspace_id}/documents/{document_id}",
+)
+async def download_document(
+    organization_id: UUID,
+    workspace_id: UUID,
+    document_id: UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> Response:
+    await require_workspace_access(organization_id, workspace_id, user, session)
+    document = await session.scalar(
+        select(Document).where(
+            Document.id == document_id,
+            Document.organization_id == organization_id,
+            Document.workspace_id == workspace_id,
+        )
+    )
+    if document is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+
+    version = await session.scalar(
+        select(DocumentVersion)
+        .where(DocumentVersion.document_id == document.id)
+        .order_by(DocumentVersion.version_number.desc())
+    )
+    if version is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Document version not found"
+        )
+
+    content = download_object(version.object_key)
+    return Response(
+        content=content,
+        media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": "attachment; filename*=UTF-8''" + quote(
+                document.original_filename, safe=""
+            ),
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
+@router.delete(
+    "/organizations/{organization_id}/workspaces/{workspace_id}/documents/{document_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_document(
+    organization_id: UUID,
+    workspace_id: UUID,
+    document_id: UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    await require_workspace_access(organization_id, workspace_id, user, session)
+    document = await session.scalar(
+        select(Document).where(
+            Document.id == document_id,
+            Document.organization_id == organization_id,
+            Document.workspace_id == workspace_id,
+        )
+    )
+    if document is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+
+    versions = await session.scalars(
+        select(DocumentVersion).where(DocumentVersion.document_id == document.id)
+    )
+    for version in versions:
+        delete_object(version.object_key)
+
+    chunks = await session.scalars(
+        select(DocumentChunk).where(DocumentChunk.document_id == document.id)
+    )
+    chunk_records = list(chunks)
+    dimensions = {
+        chunk.embedding_dimensions
+        for chunk in chunk_records
+        if chunk.embedding_dimensions is not None
+    }
+    for dimension in dimensions:
+        try:
+            await delete_document_points(dimension, organization_id, workspace_id, document_id)
+        except (httpx.HTTPError, RuntimeError) as exc:
+            logger.warning(
+                "Vector cleanup unavailable for document %s (%s)", document_id, type(exc).__name__
+            )
+
+    await session.delete(document)
+    await session.commit()
+
+
+@router.get(
+    "/organizations/{organization_id}/workspaces/{workspace_id}/documents/{document_id}/extracted",
+    response_model=list[ExtractedSectionResponse],
+)
+async def list_extracted_sections(
+    organization_id: UUID,
+    workspace_id: UUID,
+    document_id: UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[ExtractedSection]:
+    await require_workspace_access(organization_id, workspace_id, user, session)
+    document = await session.scalar(
+        select(Document).where(
+            Document.id == document_id,
+            Document.organization_id == organization_id,
+            Document.workspace_id == workspace_id,
+        )
+    )
+    if document is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+
+    sections = await session.scalars(
+        select(ExtractedSection)
+        .where(ExtractedSection.document_id == document_id)
+        .order_by(ExtractedSection.position)
+    )
+    return list(sections)
+
+
+@router.post(
+    "/organizations/{organization_id}/workspaces/{workspace_id}/documents/{document_id}/chunks",
+    response_model=list[DocumentChunkResponse],
+)
+async def generate_chunks(
+    organization_id: UUID,
+    workspace_id: UUID,
+    document_id: UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[DocumentChunk]:
+    await require_workspace_access(organization_id, workspace_id, user, session)
+    document = await session.scalar(
+        select(Document).where(
+            Document.id == document_id,
+            Document.organization_id == organization_id,
+            Document.workspace_id == workspace_id,
+        )
+    )
+    if document is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+
+    provider = GeminiEmbeddingProvider()
+    try:
+        return await generate_document_chunks(
+            session, document_id, provider if provider.api_key else None
+        )
+    except (httpx.HTTPError, RuntimeError) as exc:
+        logger.warning("Embedding unavailable for document %s (%s)", document_id, type(exc).__name__)
+        return await generate_document_chunks(session, document_id)
+
+
+@router.get(
+    "/organizations/{organization_id}/workspaces/{workspace_id}/documents/{document_id}/chunks",
+    response_model=list[DocumentChunkResponse],
+)
+async def list_chunks(
+    organization_id: UUID,
+    workspace_id: UUID,
+    document_id: UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[DocumentChunk]:
+    await require_workspace_access(organization_id, workspace_id, user, session)
+    await authorize_document_ids(session, organization_id, workspace_id, [document_id])
+    chunks = await session.scalars(
+        select(DocumentChunk)
+        .where(DocumentChunk.document_id == document_id)
+        .order_by(DocumentChunk.position)
+    )
+    return list(chunks)
+
+
+@router.post(
+    "/organizations/{organization_id}/workspaces/{workspace_id}/documents/{document_id}/index",
+)
+async def index_document(
+    organization_id: UUID,
+    workspace_id: UUID,
+    document_id: UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, int]:
+    await require_workspace_access(organization_id, workspace_id, user, session)
+    document = await session.scalar(
+        select(Document)
+        .where(
+            Document.id == document_id,
+            Document.organization_id == organization_id,
+            Document.workspace_id == workspace_id,
+        )
+        .with_for_update()
+    )
+    if document is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+
+    chunks = list(await session.scalars(
+        select(DocumentChunk).where(DocumentChunk.document_id == document_id)
+    ))
+    if not chunks:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Document chunks not found"
+        )
+    try:
+        count = await index_document_chunks(document, chunks)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except (httpx.HTTPError, RuntimeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Vector index unavailable"
+        ) from exc
+    return {"indexed_chunks": count}
+
+
+@router.post(
+    "/organizations/{organization_id}/workspaces/{workspace_id}/search",
+)
+async def search_workspace(
+    organization_id: UUID,
+    workspace_id: UUID,
+    request: DenseSearchRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[dict[str, object]]:
+    await require_workspace_access(organization_id, workspace_id, user, session)
+    return await search_workspace_chunks(
+        session,
+        request.query,
+        organization_id,
+        workspace_id,
+        request.limit,
+        request.document_ids,
+        request.page_numbers,
+    )
