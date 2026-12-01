@@ -199,3 +199,73 @@ async def test_benefit_answer_cites_explicit_rule():
     question = "Does the company offer paid parental leave?"
     answer = await FixedAnswerProvider().generate_grounded("", [{"content": quote}], question)
     assert answer.text == quote and answer.sources[0]["excerpt"] == quote
+
+
+
+def test_strict_fallback_keeps_topic_matched_context_only():
+    from app.rag.providers import related_semantic_passages
+
+    evidence = [
+        {"content": "Remote work abroad requires written approval from HR and IT."},
+        {"content": "A manager must approve equipment purchases before they are made.", "_semantic_match": True},
+    ]
+    result = related_semantic_passages(
+        evidence, "Why does the policy require remote work abroad approval?", require_topic_match=True,
+    )
+    assert result and "couldn't verify" in result.text
+    assert "remote work abroad" in result.text.lower()
+    assert "equipment" not in result.text.lower()
+
+
+
+def test_application_authorization_is_not_a_document_claim():
+    from app.rag.agent import verify_answer
+    from app.rag.gateway import Action, CloudUnavailable
+
+    quote = "Remote work requires manager approval."
+    evidence = [{"content": quote}]
+    for text, reason in (
+        ("I cannot access documents outside this workspace.", "handled by the server"),
+        ("The policy does not mention sick leave.", "absence claim"),
+    ):
+        action = Action(action="answer", claims=[{"text": text, "source": 1, "quote": quote}])
+        with pytest.raises(CloudUnavailable, match=reason):
+            verify_answer(action, evidence, {})
+
+
+
+def test_policy_overview_heading_cannot_replace_qualified_evidence():
+    quote = "Full-time employees may work remotely up to two days per week with manager approval."
+    decision = Action(action="answer", claims=[{
+        "label": "Remote work restrictions", "text": "May work remotely up to two days per week.",
+        "source": 1, "quote": quote,
+    }])
+    evidence = [{"content": quote}]
+    answer = verify_answer(decision, evidence, {}, question="Explain the complete remote work policy.")
+    assert answer.text == quote
+    with pytest.raises(CloudUnavailable, match="Unverified comparison label"):
+        verify_answer(decision, evidence, {}, question="Compare the remote work policies.")
+
+
+
+def test_eligibility_negative_requires_a_cited_threshold_and_current_tenure():
+    quote = "Employees become eligible after 90 calendar days of employment."
+    evidence = [{"content": "Training. " + quote}]
+    scenario = (
+        "I joined 60 days ago. I want to purchase a laptop and enroll in training. "
+        "Prepare an action plan for eligibility."
+    )
+    from app.rag.agent import eligibility_wait
+    assert eligibility_wait(scenario, quote) == (60, 90, 30)
+    # Use an exact policy excerpt that covers both action scopes in the positive case.
+    evidence = [{"content": "Laptop purchases and training: Employees become eligible after 90 calendar days."}]
+    quote = evidence[0]["content"]
+    decision = Action(action="answer", claims=[{
+        "source": 1, "quote": quote, "text": "At 60 days you are not yet eligible for training.",
+    }])
+    assert "30 calendar days remain" in verify_answer(decision, evidence, {}, question=scenario).text
+    with pytest.raises(CloudUnavailable, match="Unverified negative claim"):
+        verify_answer(decision, evidence, {}, question=scenario.replace("60 days", "100 days"))
+    decision.claims[0].text = "You are not yet eligible for training and cannot buy a laptop."
+    with pytest.raises(CloudUnavailable, match="Unverified negative claim"):
+        verify_answer(decision, evidence, {}, question=scenario)

@@ -1,5 +1,7 @@
 import re
 from datetime import timezone
+from decimal import Decimal, localcontext
+from operator import add, mul, sub, truediv
 from pathlib import PurePath
 from typing import Literal
 from uuid import UUID
@@ -10,20 +12,30 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.documents import Document
 
 
-QueryKind = Literal["greeting", "general", "metadata", "document"]
+QueryKind = Literal["greeting", "general", "arithmetic", "metadata", "document"]
+
+_ARITHMETIC = re.compile(
+    r"(?:(?:what is|calculate|compute|solve)\s+)?"
+    r"(-?\d{1,12}(?:\.\d{1,8})?)\s*([+\-*/\u00d7\u00f7])\s*(-?\d{1,12}(?:\.\d{1,8})?)",
+    re.I,
+)
+_OPERATIONS = {"+": add, "-": sub, "*": mul, "/": truediv, "\u00d7": mul, "\u00f7": truediv}
 
 _GREETING = re.compile(
-    r"^(?:hi|hello|hey|good\s+(?:morning|afternoon|evening)|thanks?|thank you)"
-    r"\b(?:\s+there\b)?[\s,!?.]*",
+    r"^(?:(?:hi|hello|hey|good\s+(?:morning|afternoon|evening)|thanks?|thank you)"
+    r"\b[\s,]*(?:(?:there|documind)\b)?[\s,!?.\u2013\u2014\U0001f44b\uFE0F]*)+",
     re.IGNORECASE,
 )
+_SMALL_TALK = re.compile(r"(?:how are you(?: doing)?|how(?:['\u2019]s| is) it going|what(?:['\u2019]s| is) up)", re.I)
 _POLITE_PREFIX = re.compile(
     r"^(?:(?:can|could|would) you\s+)?(?:please\s+)?"
     r"(?:tell me\s+|show me\s+|give me\s+)?",
     re.IGNORECASE,
 )
 CAPABILITY_QUERY = re.compile(
-    r"(?:what can you do|what do you do|how can you help(?: me)?|what are you able to do)",
+    r"(?:what can you do|what do you do|how can you help(?: me)?|what are you able to do|"
+    r"(?:can|do|are) you (?:allowed to )?(?:access|search|read) "
+    r"(?:(?:my|all|other|workspace) )?(?:documents|files)(?: outside (?:this|my) workspace)?)",
     re.IGNORECASE,
 )
 _FILE_TYPE = re.compile(r"\b(pdf|docx|xlsx|csv|pptx)s?\b", re.IGNORECASE)
@@ -64,13 +76,30 @@ def _metadata_kind(text: str) -> str | None:
     )
 
 
+def arithmetic_answer(question: str) -> str | None:
+    match = _ARITHMETIC.fullmatch(_request_text(question))
+    if match is None:
+        return None
+    left, operation, right = match.groups()
+    if operation in {"/", "\u00f7"} and not Decimal(right):
+        return "Division by zero is undefined."
+    with localcontext() as context:
+        context.prec = 40
+        value = format(_OPERATIONS[operation](Decimal(left), Decimal(right)), "f")
+    return value.rstrip("0").rstrip(".") if "." in value else value
+
+
 def classify_query(question: str) -> QueryKind:
     text = _request_text(question)
     if not text:
         return "greeting" if _GREETING.match(question.strip()) else "general"
+    if _ARITHMETIC.fullmatch(text):
+        return "arithmetic"
     if _metadata_kind(text):
         return "metadata"
-    if CAPABILITY_QUERY.fullmatch(text) or text.casefold() == "how are you":
+    if _SMALL_TALK.fullmatch(text):
+        return "greeting"
+    if CAPABILITY_QUERY.fullmatch(text):
         return "general"
     return "document"
 
@@ -80,6 +109,8 @@ async def authorize_document_ids(
     organization_id: UUID,
     workspace_id: UUID,
     document_ids: list[UUID],
+    *,
+    owner_id: UUID,
 ) -> None:
     if not document_ids:
         return
@@ -88,6 +119,7 @@ async def authorize_document_ids(
     result = await session.scalars(
         select(Document.id).where(
             Document.id.in_(document_ids),
+            Document.uploader_id == owner_id,
             Document.organization_id == organization_id,
             Document.workspace_id == workspace_id,
         )

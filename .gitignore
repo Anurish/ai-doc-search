@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+!.env.local.example
 
 .venv/
 venv/
@@ -31,3 +32,9 @@ models/
 *.onnx
 *.safetensors
 *.sqlite3
+
+# Keep private uploads and local browser output outside release content.
+local-documents/
+test-results/
+playwright-report/
+*.tsbuildinfo

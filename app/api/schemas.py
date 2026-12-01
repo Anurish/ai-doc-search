@@ -144,13 +144,18 @@ class MessageResponse(BaseModel):
     document_ids: list[UUID] | None = None
     citations: list[CitationResponse] = Field(default_factory=list)
     research_mode: str | None = None
+    cloud_provider: str | None = None
+    cloud_requests: int | None = None
     research_notice: str | None = None
     research_steps: list[str] = Field(default_factory=list)
+    execution_details: list[dict[str, str]] = Field(default_factory=list)
 
 
 class ChatRequest(BaseModel):
-    mode: Literal["basic", "semantic", "agent"] = "basic"
+    mode: Literal["auto", "basic", "semantic", "agent"] = "basic"
     allow_cloud: bool = False
+    offer_cloud_consent: bool = False
+    cloud_providers: list[Literal["gemini", "groq"]] = Field(default_factory=list, max_length=2)
     question: str = Field(min_length=1, max_length=4000)
     limit: int = Field(default=5, ge=1, le=20)
     document_ids: list[UUID] | None = None
@@ -166,12 +171,21 @@ class StructuredExtractionRequest(BaseModel):
 
 
 class WorkflowStartRequest(BaseModel):
-    kind: str = Field(pattern=r"^(ingestion|qa|comparison|extraction|review)$")
+    kind: str = Field(pattern=r"^(ingestion|qa|comparison|extraction|review|research)$")
     input: dict = Field(default_factory=dict)
+
+
+class ResearchWorkflowInput(ChatRequest):
+    conversation_id: UUID
+    mode: Literal["auto", "basic", "semantic", "agent"] = "agent"
 
 
 class WorkflowResumeRequest(BaseModel):
     approved: bool = True
+    allow_cloud: bool = False
+    cloud_providers: list[Literal["gemini", "groq"]] = Field(default_factory=list, max_length=2)
+    question: str | None = Field(default=None, min_length=1, max_length=4000)
+    document_ids: list[UUID] | None = Field(default=None, max_length=100)
 
 
 class WorkflowResponse(BaseModel):
@@ -184,6 +198,10 @@ class WorkflowResponse(BaseModel):
     status: str
     state: dict
     created_at: datetime
+
+
+class ResearchConsentRequired(BaseModel):
+    workflow: WorkflowResponse
 
 
 class EvaluationRequest(BaseModel):

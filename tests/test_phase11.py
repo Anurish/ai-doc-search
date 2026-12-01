@@ -141,3 +141,80 @@ async def test_workflow_api_persists_run_and_review_checkpoints() -> None:
     assert resumed.json()["status"] == "completed"
     assert checkpoint_count == 3
     assert listed.status_code == 200
+
+
+
+@pytest.mark.asyncio
+async def test_research_checkpoint_and_uploader_only_routes(monkeypatch) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.api.routes import conversations
+    from app.core import database
+    from app.models.identity import OrganizationMember, WorkspaceMember
+
+    cloud = AsyncMock(side_effect=AssertionError("Cloud transport should be blocked"))
+    monkeypatch.setattr(conversations, "research", cloud)
+    await init_database()
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test",
+        ) as client:
+            async def register():
+                credentials = {"email": f"research-{uuid4().hex}@example.com",
+                               "password": "synthetic-password-long"}
+                response = await client.post(
+                    "/auth/register", json={**credentials, "display_name": "Synthetic"},
+                )
+                response.raise_for_status()
+                token = (await client.post("/auth/login", json=credentials)).json()["access_token"]
+                return UUID(response.json()["id"]), {"Authorization": f"Bearer {token}"}
+
+            _, owner = await register()
+            other_id, other = await register()
+            org = (await client.post(
+                "/organizations", headers=owner, json={"name": "Research", "slug": uuid4().hex},
+            )).json()["id"]
+            workspace = (await client.post(
+                f"/organizations/{org}/workspaces", headers=owner,
+                json={"name": "Review", "slug": uuid4().hex},
+            )).json()["id"]
+            async with database.session_factory() as session:
+                session.add_all([
+                    OrganizationMember(organization_id=UUID(org), user_id=other_id, role="member"),
+                    WorkspaceMember(workspace_id=UUID(workspace), user_id=other_id, role="member"),
+                ])
+                await session.commit()
+            base = f"/organizations/{org}/workspaces/{workspace}"
+            document = await client.post(
+                f"{base}/documents", headers=owner,
+                files={"file": ("Private-synthetic.csv", b"record\\nFictional\\n", "text/csv")},
+            )
+            assert document.status_code == 201, document.text
+            document_id = document.json()["id"]
+            assert (await client.get(f"{base}/documents", headers=other)).json() == []
+            assert (await client.get(f"{base}/documents/{document_id}", headers=owner)).status_code == 200
+            for suffix in ("", "/chunks", "/sections"):
+                denied = await client.get(f"{base}/documents/{document_id}{suffix}", headers=other)
+                assert denied.status_code == 404
+            conversation = (await client.post(
+                f"{base}/conversations", headers=owner, json={"title": "Research"},
+            )).json()["id"]
+            started = await client.post(
+                f"{base}/workflows", headers=owner, json={
+                    "kind": "research", "input": {"conversation_id": conversation,
+                                                 "question": "Read missing.pdf"},
+                },
+            )
+            assert started.status_code == 201, started.text
+            assert started.json()["status"] == "awaiting_clarification"
+            resume = f"{base}/workflows/{started.json()['id']}/resume"
+            assert (await client.post(resume, headers=other, json={"approved": True})).status_code == 404
+            clarified = await client.post(resume, headers=owner, json={"question": "Hello"})
+            assert clarified.json()["status"] == "waiting_approval"
+            approved = await client.post(resume, headers=owner, json={"approved": True})
+            assert approved.json()["status"] == "completed"
+            assert approved.json()["state"]["message_id"]
+            assert (await client.post(resume, headers=owner, json={"approved": True})).status_code == 409
+            cloud.assert_not_awaited()
+    finally:
+        await close_database()

@@ -43,3 +43,22 @@ def test_metadata_counts_only_the_requested_file_type() -> None:
     question = "How many PDFs are uploaded?"
     assert classify_query(question) == "metadata"
     assert format_document_metadata(question, documents) == "There is 1 PDF file in this workspace."
+
+
+
+def test_simple_arithmetic_routes_away_from_document_retrieval():
+    from app.rag.routing import arithmetic_answer, classify_query
+
+    assert classify_query("what is 2+2") == "arithmetic"
+    assert arithmetic_answer("what is 2+2") == "4"
+    assert arithmetic_answer("Calculate 1.2 * 2?") == "2.4"
+    assert arithmetic_answer("What is 3/0?") == "Division by zero is undefined."
+    assert classify_query("What is 2+2 in the policy?") == "document"
+
+
+
+def test_greeting_variants_do_not_trigger_retrieval():
+    for greeting in ("hi,hello", "Hi, DocuMind!", "Hello \U0001f44b", "Hey, how are you doing?"):
+        assert classify_query(greeting) == "greeting"
+    assert classify_query("Hi, hello, summarize my policy") == "document"
+    assert classify_query("Hello there, how many files are uploaded?") == "metadata"

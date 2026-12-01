@@ -1,43 +1,43 @@
 # Architecture
 
-The frontend is Next.js with React and TypeScript. FastAPI validates requests and runs authentication and workspace authorization. PostgreSQL stores account, workspace, extracted text, version and conversation records. RustFS stores original uploads. Redis backs browser sessions and the ingestion queue. Qdrant stores optional vectors. Docker Compose runs the services on the user's machine or the operator's server.
+See the [README](../README.md#architecture) for service and Automatic research diagrams. The browser talks to FastAPI. PostgreSQL stores accounts, extracted text, workspaces, and conversation history. Redis backs browser sessions and the ingestion queue. RustFS stores original files. Qdrant stores optional vector indexes. Docker Compose connects these services, and the published ports bind to loopback.
 
-```mermaid
-flowchart LR
-    UI[Browser] --> API[FastAPI]
-    API --> DB[(PostgreSQL)]
-    API --> Store[(RustFS)]
-    API --> Queue[(Redis queue)]
-    Queue --> Worker[Ingestion worker]
-    Worker --> Store
-    Worker --> Parse[Local extraction and chunking]
-    Parse --> DB
-    Parse --> Embed[Optional CPU embeddings]
-    Embed --> Vector[(Qdrant)]
-    API --> Retrieve[Scoped keyword and vector retrieval]
-    Retrieve --> DB
-    Retrieve --> Vector
-    Retrieve --> Extract[Local extractive answer]
-    API --> Consent{Cloud mode and per-question consent}
-    Consent --> Agent[Bounded research loop]
-    Agent --> Retrieve
-    Agent --> Gateway[Privacy gateway]
-    Gateway --> Gemini[Gemini Developer API]
-    Agent --> Verify[Verify citation IDs and quotes]
-    Verify --> UI
-    Extract --> UI
-```
+## Indexing and retrieval
 
-## Indexing
+The upload route checks file type and size, stores the original, and enqueues processing. The worker parses supported PDF, DOCX, XLSX, CSV, and PPTX files and keeps available page or section metadata. Image-only uploads may require external OCR. With optional embeddings enabled, the worker computes vectors locally and writes them to a model-specific collection. Re-index completed documents after enabling or changing the embedding model. Retrieval reconciles vector hits with live, authorized SQL records.
 
-Upload checks accept PDF, DOCX, XLSX, CSV and PPTX. The route generates a document ID and SHA-256 fingerprint, stores the blob locally, records the job, and queues processing. Parsers retain available page and section metadata. Chunk size and overlap are configurable character limits. The worker uses one lazily initialized CPU embedding model per process when enabled. The default model in the optional setup is quantized BAAI/bge-small-en-v1.5, with 384-dimensional vectors and an approximately 67 MB artifact. [FastEmbed model catalog](https://qdrant.github.io/fastembed/examples/Supported_Models/) Matching existing chunks reuse their embeddings. Model names and the FastEmbed runtime version identify a vector namespace. The version identifier is a package/model identity, not a pin of the upstream model artifact hash.
+Local search combines keyword and optional vector results with reciprocal rank fusion, then uses query relevance and dense similarity to refine ranking. Automatic uses local scope resolution and can split explicit compound questions or do a bounded corrective lookup. A simple question or a supported policy calculation may finish locally.
 
-A model change creates a new collection namespace, even if the vector dimensions match. Use the document's re-index action to reuse its extracted text, upsert its new vectors, and request cleanup of the previous collection entries after the database commit. Legacy vectors never satisfy local-model searches. Stale vector hits must match a live authorized SQL row.
+## Cloud research and human review
 
-## Search and agent execution
+Automatic considers cloud research after local evidence checks. Provider setup, workspace policy, and per-turn consent gate execution. The UI can pause for clarification or approval, and restores a pending consent request when its conversation is reopened. The workflow endpoint stores checkpoints and revalidates authorization on resume. A row lock protects against duplicate completion.
 
-Basic Search ranks keyword matches and extracts passages. Semantic Search adds local query embeddings and fuses vector and keyword ranks with Reciprocal Rank Fusion. A relevance gate removes low-signal candidates. The existing assisted resume section handling remains available.
+Cloud research uses a bounded backend action loop shared by Groq and Gemini. LangGraph is used for workflow checkpoints. The provider can choose an authorized retrieval action, inspect the updated evidence, request supported arithmetic, draft an answer, or abstain. For planned turns, the model identifies objectives and the backend validates typed claims against the current excerpt set. It verifies exact quotes, numeric provenance, and authorization. A separate model call checks semantic support and completeness. After a rejection the loop can search or revise within its budget. It preserves reviewed findings where possible and labels incomplete results.
 
-Agentic AI Research uses a small custom loop because the work is a short, in-request sequence. Existing LangGraph workflows remain available for their separate workflow endpoints. Gemini chooses typed actions. The backend executes only registered tools with authenticated scope, detects repeated calls, and validates citations at completion. The calculator accepts two numeric operands already present in evidence and four arithmetic operations. Cloud actions can refine a query or search different authorized documents before answering.
+Only a consented provider receives the minimized question, selected excerpts, and relevant tool or review context. A cumulative per-turn budget bounds the payload. Pattern-based redaction is limited. The gateway sends neither original files nor credentials in prompt text. Groq quota fallback may use Gemini only if configured and approved for that turn.
 
-The UI offers an explicit checkbox for each cloud question. The gateway sends a bounded question and excerpts identified by temporary numbers, omitting filenames, database identifiers and authentication headers from model input. The SDK uses the API key as request authentication. The application never sends original uploads to Gemini. On a personal PC all local steps run on that PC. On a hosted installation all local steps run on the host.
+~~~mermaid
+sequenceDiagram
+    participant U as Browser
+    participant A as FastAPI
+    participant R as Local retrieval
+    participant C as Configured cloud provider
+    U->>A: Ask with selected document scope
+    A->>R: Authorize and retrieve
+    alt Cloud research needed and available
+        A-->>U: Store and show consent request
+        U->>A: Resume original turn
+        A->>A: Recheck scope and provider consent
+        A->>C: Bounded question and excerpts
+        loop Within the tool budget
+            C-->>A: Tool action or draft
+            A->>R: Execute allowed retrieval action when requested
+            A->>C: Return updated authorized evidence as needed
+        end
+        A->>A: Check quotes, citations, authorization, and numbers
+        opt Planned research
+            A->>C: Review claim support and coverage
+        end
+    end
+    A-->>U: Cited answer, partial findings, or abstention with execution details
+~~~

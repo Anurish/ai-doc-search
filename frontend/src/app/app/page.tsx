@@ -13,10 +13,26 @@ import type {
   Workspace,
 } from "@/lib/types";
 
-type ResearchMode = "basic" | "semantic" | "agent";
-type ResearchStatus = { semantic_configured: boolean; cloud_configured: boolean };
+type ResearchMode = "auto" | "basic" | "semantic" | "agent";
+type CloudProvider = "groq" | "gemini";
+type ResearchStatus = { semantic_configured: boolean; cloud_configured: boolean; cloud_providers?: CloudProvider[] };
+const providerName = (provider: CloudProvider) => provider === "groq" ? "Groq" : "Gemini";
 
 type Tab = "documents" | "chat";
+type ResearchReview = {
+  id: string;
+  kind: string;
+  status: string;
+  state: {
+    input: { conversation_id: string; question: string };
+    clarification?: string | null;
+    offered_providers?: CloudProvider[];
+  };
+};
+
+function isWaiting(review: ResearchReview) {
+  return ["waiting_approval", "awaiting_clarification", "awaiting_cloud_consent"].includes(review.status);
+}
 
 export default function WorkspacePage() {
   const router = useRouter();
@@ -40,9 +56,31 @@ export default function WorkspacePage() {
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
-  const [researchMode, setResearchMode] = useState<ResearchMode>("basic");
+  const [researchMode, setResearchMode] = useState<ResearchMode>("auto");
   const [cloudConsent, setCloudConsent] = useState(false);
+  const [fallbackConsentId, setFallbackConsentId] = useState<string | null>(null);
+  const [reviewFirst, setReviewFirst] = useState(false);
+  const [review, setReview] = useState<ResearchReview | null>(null);
+  const workflowPath = organizationId && workspaceId
+    ? "/organizations/" + organizationId + "/workspaces/" + workspaceId + "/workflows"
+    : "";
+  const activeReview = review?.state.input.conversation_id === conversationId ? review : null;
+  useEffect(() => {
+    if (!workflowPath || !conversationId) return;
+    let active = true;
+    api.get<ResearchReview[]>(workflowPath).then((runs) => {
+      if (!active) return;
+      const pending = runs.find((run) =>
+        run.kind === "research" && isWaiting(run) && run.state.input.conversation_id === conversationId,
+      );
+      if (pending) setReview((current) => current?.id === pending.id ? current : pending);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [workflowPath, conversationId]);
   const [researchStatus, setResearchStatus] = useState<ResearchStatus>();
+  const primaryProvider = researchStatus?.cloud_providers?.[0] ?? "gemini";
+  const offeredProviders: CloudProvider[] = activeReview?.state.offered_providers ?? ["gemini"];
+  const consentPrimary = offeredProviders[0] ?? "gemini";
   const [indexingId, setIndexingId] = useState<string | null>(null);
   const [loadingWorkspace, setLoadingWorkspace] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
@@ -54,6 +92,10 @@ export default function WorkspacePage() {
   const [selectionLoadedFor, setSelectionLoadedFor] = useState<string | null>(null);
   const messagesPaneRef = useRef<HTMLDivElement>(null);
   const composerFormRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (activeReview?.status !== "awaiting_cloud_consent") return;
+    messagesPaneRef.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
+  }, [activeReview]);
   const conversationIdRef = useRef(conversationId);
   const userId = user?.id;
   useEffect(() => {
@@ -67,6 +109,27 @@ export default function WorkspacePage() {
   const selectionStorageKey = userId ? `documind_selection_${userId}` : null;
   const selectionReady = selectionStorageKey !== null && selectionLoadedFor === selectionStorageKey;
   const workspaceKey = `${organizationId}:${workspaceId}`;
+
+  const indexingPending = documents.some((document) =>
+    document.status === "uploaded" || document.status === "processing",
+  );
+  useEffect(() => {
+    if (!organizationId || !workspaceId || !indexingPending) return;
+    let active = true;
+    let timer: number;
+    const poll = async () => {
+      try {
+        const items = await api.get<DocumentItem[]>(
+          "/organizations/" + organizationId + "/workspaces/" + workspaceId + "/documents",
+        );
+        if (active) setDocuments(items);
+      } finally {
+        if (active) timer = window.setTimeout(() => { void poll().catch(() => {}); }, 2500);
+      }
+    };
+    timer = window.setTimeout(() => { void poll().catch(() => {}); }, 2500);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [organizationId, workspaceId, indexingPending]);
 
   useEffect(() => {
     if (!authLoading && !userId) router.replace("/login");
@@ -413,11 +476,11 @@ export default function WorkspacePage() {
 
   async function sendQuestion(event: FormEvent) {
     event.preventDefault();
-    if (sending || loadingMessages || !userId || !organizationId || !workspaceId || !conversationId || !question.trim()) return;
+    if (sending || loadingMessages || activeReview || !userId || !organizationId || !workspaceId || !conversationId || !question.trim()) return;
     const sentQuestion = question.trim();
-    const allowCloud = researchMode === "agent" && cloudConsent;
-    if (researchMode === "agent" && !allowCloud) {
-      setError("Authorize Gemini for this question or choose a local mode.");
+    const allowCloud = researchStatus?.cloud_configured === true && cloudConsent && researchMode === "agent";
+    if (researchMode === "agent" && !allowCloud && !reviewFirst) {
+      setError("Authorize " + providerName(primaryProvider) + " for this question or choose a local mode.");
       return;
     }
     setCloudConsent(false);
@@ -426,16 +489,35 @@ export default function WorkspacePage() {
     setSending(true);
     setError("");
     try {
-      const answer = await api.post<ChatMessage>(
+      if (researchMode === "agent" && reviewFirst) {
+        const pending = await api.post<ResearchReview>(workflowPath, {
+          kind: "research",
+          input: {
+            conversation_id: conversationId,
+            question: sentQuestion,
+            mode: researchMode,
+            ...(scopeOverride !== null && { document_ids: scopeOverride }),
+          },
+        });
+        setReview(pending);
+        return;
+      }
+      const answer = await api.post<ChatMessage | { workflow: ResearchReview }>(
         `/organizations/${organizationId}/workspaces/${workspaceId}/conversations/${conversationId}/chat`,
         {
           question: sentQuestion,
           mode: researchMode,
           allow_cloud: allowCloud,
+          cloud_providers: allowCloud ? [primaryProvider] : [],
+          offer_cloud_consent: researchMode === "auto",
           limit: 5,
           ...(scopeOverride !== null && { document_ids: scopeOverride }),
         },
       );
+      if ("workflow" in answer) {
+        setReview(answer.workflow);
+        return;
+      }
       setMessages((items) => [
         ...items,
         {
@@ -465,6 +547,45 @@ export default function WorkspacePage() {
     }
   }
 
+  async function respondToReview(action: "clarify" | "approve" | "cancel" | "cloud" | "local") {
+    if (!activeReview || sending) return;
+    setSending(true);
+    setPendingQuestion(question.trim() || activeReview.state.input.question);
+    setError("");
+    try {
+      const updated = await api.post<ResearchReview>(workflowPath + "/" + activeReview.id + "/resume", {
+        ...(action === "approve" && { approved: true, allow_cloud: cloudConsent, cloud_providers: cloudConsent ? [primaryProvider] : [] }),
+        ...((action === "cloud" || action === "local") && {
+          approved: true, allow_cloud: action === "cloud",
+          cloud_providers: action === "cloud"
+            ? (fallbackConsentId === activeReview.id ? offeredProviders : [consentPrimary]) : [],
+        }),
+        ...(action === "cancel" && { approved: false }),
+        ...(action === "clarify" && question.trim() && { question: question.trim() }),
+        ...(action === "clarify" && scopeOverride !== null && { document_ids: scopeOverride }),
+      });
+      setReview(isWaiting(updated) ? updated : null);
+      setFallbackConsentId(null);
+      setCloudConsent(false);
+      setQuestion("");
+      setScopeOverride(null);
+      if (updated.status === "completed") {
+        const base = "/organizations/" + organizationId + "/workspaces/" + workspaceId + "/conversations";
+        const [history, items] = await Promise.all([
+          api.get<ChatMessage[]>(base + "/" + conversationId + "/messages"),
+          api.get<Conversation[]>(base),
+        ]);
+        setMessages(history);
+        setConversations(items);
+      }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to update research review");
+    } finally {
+      setSending(false);
+      setPendingQuestion("");
+    }
+  }
+
   const visibleDocuments = documents.filter((document) =>
     document.original_filename.toLowerCase().includes(documentSearch.trim().toLowerCase()),
   );
@@ -474,6 +595,7 @@ export default function WorkspacePage() {
 
   function chooseOrganization(id: string) {
     setOrganizationId(id);
+    setCloudConsent(false);
     setLoadingWorkspace(Boolean(id));
     setWorkspaces([]);
     setWorkspaceId("");
@@ -494,6 +616,7 @@ export default function WorkspacePage() {
 
   function chooseWorkspace(id: string) {
     setWorkspaceId(id);
+    setCloudConsent(false);
     setLoadingWorkspace(Boolean(id));
     setDocuments([]);
     setConversations([]);
@@ -512,6 +635,7 @@ export default function WorkspacePage() {
 
   function chooseConversation(id: string) {
     if (id === conversationId) return;
+    setCloudConsent(false);
     setConversationId(id);
     setLoadingMessages(Boolean(id));
     setMessages([]);
@@ -691,29 +815,65 @@ export default function WorkspacePage() {
                 <h2>Document chat</h2>
                 <ScopePicker documents={documents} selected={searchScope} onChange={setScopeOverride} disabled={composerDisabled} />
               </header>
-              <div className="researchControls">
+              <details className="researchOptions">
+                <summary>Research options</summary>
+                <div className="researchControls">
                 <label>Mode{" "}
                   <select value={researchMode} disabled={sending} onChange={(event) => {
                     setResearchMode(event.target.value as ResearchMode);
                     setCloudConsent(false);
                   }}>
+                    <option value="auto">Automatic</option>
                     <option value="basic">Basic search</option>
                     <option value="semantic" disabled={!researchStatus?.semantic_configured}>Semantic search</option>
                     <option value="agent" disabled={!researchStatus?.cloud_configured}>Agentic AI research</option>
                   </select>
                 </label>
-                {researchMode === "agent" && (
+                {researchMode === "agent" && !activeReview && (
+                  <label><input type="checkbox" checked={reviewFirst} disabled={sending}
+                    onChange={(event) => setReviewFirst(event.target.checked)} />
+                    Review before research
+                  </label>
+                )}
+                {!activeReview && researchStatus?.cloud_configured &&
+                  (researchMode === "agent" && !reviewFirst) && (
                   <label><input type="checkbox" checked={cloudConsent} disabled={sending}
                     onChange={(event) => setCloudConsent(event.target.checked)} />
-                    Allow Gemini to receive this question and selected excerpts for this request.
+                    Allow {providerName(primaryProvider)} to receive this question and selected excerpts for this request.
                   </label>
                 )}
                 {researchStatus && !researchStatus.cloud_configured && <small>Cloud research unavailable</small>}
-              </div>
+                </div>
+              </details>
+              {activeReview && activeReview.status !== "awaiting_cloud_consent" && (
+                <div className="researchControls researchReview" role="region" aria-label="Research review">
+                  <p>{activeReview.state.input.question}</p>
+                  {activeReview.status === "awaiting_clarification" ? (
+                    <>
+                      <p>{activeReview.state.clarification}</p>
+                      <button type="button" className="secondaryButton" disabled={sending || (!question.trim() && scopeOverride === null)}
+                        onClick={() => respondToReview("clarify")}>Save clarification</button>
+                    </>
+                  ) : (
+                    <>
+                      {researchStatus?.cloud_configured && (
+                        <label><input type="checkbox" checked={cloudConsent} disabled={sending}
+                          onChange={(event) => setCloudConsent(event.target.checked)} />
+                          Allow {providerName(primaryProvider)} to receive this question and selected excerpts.
+                        </label>
+                      )}
+                      <button type="button" className="primaryButton" disabled={sending}
+                        onClick={() => respondToReview("approve")}>Approve research</button>
+                    </>
+                  )}
+                  <button type="button" className="secondaryButton" disabled={sending}
+                    onClick={() => respondToReview("cancel")}>Cancel research</button>
+                </div>
+              )}
               <div className="chatMessages" ref={messagesPaneRef}>
                 {loadingMessages || loadingWorkspace ? (
                   <div className="chatEmpty" role="status"><span className="loadingSpinner" /><h2>{loadingWorkspace ? "Loading workspace" : "Restoring conversation"}</h2><p>Loading saved messages and sources…</p></div>
-                ) : messages.length === 0 && !sending ? (
+                ) : messages.length === 0 && !sending && !activeReview ? (
                   <div className="chatEmpty">
                     <span className="brandMark">D</span>
                     <h2>{conversationId ? "Ask your documents" : "Start a conversation"}</h2>
@@ -729,6 +889,30 @@ export default function WorkspacePage() {
                     {conversationId && !documents.length && <button className="secondaryButton emptyAction" onClick={() => setTab("documents")}>Open documents</button>}
                   </div>
                 ) : messages.map((message) => <ChatTurn key={message.id} message={message} documents={documents} />)}
+                {activeReview?.status === "awaiting_cloud_consent" && !sending && (
+                  <>
+                    <article className="chatMessage user" aria-label="Your question">
+                      <p>{activeReview.state.input.question}</p>
+                    </article>
+                    <article className="chatMessage assistant" aria-label="Cloud AI consent">
+                      <div className="answerByline"><span aria-hidden="true" className="assistantMark">D</span>DocuMind</div>
+                      <p>I can research this further with {providerName(consentPrimary)}.</p>
+                      <div className="researchReview consentCard">
+                        <strong>Allow cloud AI processing?</strong>
+                        <p>{providerName(consentPrimary)} will receive your question and selected document excerpts. Your original files stay local.</p>
+                        {offeredProviders.length > 1 && (
+                          <label>
+                            <input type="checkbox" checked={fallbackConsentId === activeReview.id}
+                              onChange={(event) => setFallbackConsentId(event.target.checked ? activeReview.id : null)} />
+                            {" "}Also allow {providerName(offeredProviders[1])} if {providerName(consentPrimary)} hits its quota.
+                          </label>
+                        )}
+                        <button type="button" className="primaryButton" onClick={() => respondToReview("cloud")}>Allow for this request</button>
+                        <button type="button" className="secondaryButton" onClick={() => respondToReview("local")}>Continue locally</button>
+                      </div>
+                    </article>
+                  </>
+                )}
                 {sending && <>
                   <article className="chatMessage user" aria-label="Your question"><p>{pendingQuestion}</p></article>
                   <div className="thinkingIndicator" role="status"><span className="loadingSpinner small" />Searching your documents…</div>
@@ -744,13 +928,13 @@ export default function WorkspacePage() {
                       composerFormRef.current?.requestSubmit();
                     }
                   }}
-                  placeholder={conversationId ? "Ask a question about your documents…" : "Create a conversation to begin…"}
+                  placeholder={activeReview?.status === "awaiting_clarification" ? "Clarify your research question or choose a source" : conversationId ? "Ask a question about your documents…" : "Create a conversation to begin…"}
                   aria-label="Ask your documents"
                   rows={2}
                   maxLength={4000}
-                  disabled={composerDisabled}
+                  disabled={composerDisabled || activeReview?.status === "waiting_approval" || activeReview?.status === "awaiting_cloud_consent"}
                 />
-                <button className="sendButton" disabled={composerDisabled || !question.trim()} title="Send question" aria-label="Send question">{sending ? <span className="loadingSpinner small" /> : "↑"}</button>
+                <button className="sendButton" disabled={composerDisabled || !!activeReview || !question.trim()} title="Send question" aria-label="Send question">{sending ? <span className="loadingSpinner small" /> : "↑"}</button>
               </form>
             </section>
           </div>

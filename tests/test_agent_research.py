@@ -168,3 +168,91 @@ def test_seed_prioritizes_verified_excerpt_over_page_prefix():
         "excerpt": quote,
     }], [doc], True, excerpt_limit=220)
     assert [item["content"] for item in evidence] == [quote]
+
+
+
+@pytest.mark.parametrize("authorize_fallback", [False, True])
+async def test_groq_quota_only_switches_to_explicitly_authorized_gemini(monkeypatch, authorize_fallback):
+    from types import SimpleNamespace
+    from google import genai
+    from app.rag import gateway as module
+
+    payload = {"question": "Why did Cedar choose SQLite?", "evidence": []}
+    requests = []
+
+    class GroqClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def post(self, url, *, headers, json):
+            requests.append(("groq", json["messages"][-1]["content"]))
+            assert json["model"] == "openai/gpt-oss-120b"
+            assert url == "https://api.groq.com/openai/v1/chat/completions"
+            return SimpleNamespace(status_code=429)
+
+    class GeminiClient:
+        def __init__(self, **kwargs):
+            self.aio = self
+            self.models = self
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def generate_content(self, *, contents, **kwargs):
+            requests.append(("gemini", contents))
+            return SimpleNamespace(text='{"action":"insufficient"}', usage_metadata=None)
+
+    monkeypatch.setattr(module, "AsyncClient", GroqClient)
+    monkeypatch.setattr(genai, "Client", GeminiClient)
+    settings = get_settings().model_copy(update={
+        "llm_provider": "groq", "llm_fallback_provider": "gemini",
+        "groq_api_key": "synthetic-groq-key", "gemini_api_key": "synthetic-gemini-key",
+    })
+    allowed = ("groq", "gemini") if authorize_fallback else ("groq",)
+    gateway = CloudGateway(settings, True, authorized_providers=allowed)
+    if authorize_fallback:
+        assert (await gateway.choose(payload)).action == "insufficient"
+        assert gateway.answer_provider == "gemini"
+        assert requests[0][1] == requests[1][1]
+        assert gateway.provider_calls == {"groq": 1, "gemini": 1}
+    else:
+        with pytest.raises(CloudUnavailable, match="Groq rate limit"):
+            await gateway.choose(payload)
+        assert gateway.provider_calls == {"groq": 1}
+
+
+
+async def test_malformed_actions_receive_one_shared_bounded_repair(monkeypatch):
+    import json
+    from app.rag.gateway import InvalidResearchAction
+
+    for provider in ("Groq", "Gemini"):
+        row = {"source": 1, "text": "Policy applies.", "quote": "Policy applies."}
+        assert len(CloudGateway._parse_action(json.dumps({"action": "answer", "claims": [row] * 7}), provider).claims) == 7
+        with pytest.raises(InvalidResearchAction, match="claims: too_long"):
+            CloudGateway._parse_action(json.dumps({"action": "answer", "claims": [row] * 9}), provider)
+        with pytest.raises(InvalidResearchAction):
+            CloudGateway._parse_action('{"action":"calculator","operation":"subtract","operands":[450]}', provider)
+        normalized = CloudGateway._parse_action('{"action":"calculator","operation":"subtract","operands":[450,300]}', provider)
+        assert normalized.calculator_jobs[0].operands == [450, 300]
+
+    gateway = CloudGateway(get_settings().model_copy(update={"max_agent_iterations": 4}), True)
+    choose = AsyncMock(side_effect=[
+        InvalidResearchAction("Groq action schema mismatch (claims: too_long)"),
+        InvalidResearchAction("Groq action schema mismatch (claims: too_long)"),
+    ])
+    monkeypatch.setattr(gateway, "choose", choose)
+    with pytest.raises(InvalidResearchAction):
+        await research(gateway, "A question", AsyncMock(return_value=[]), AsyncMock())
+    assert choose.await_count == 2
+    assert "at most 8 claims" in choose.await_args.args[0]["last_tool"]["instruction"]
+    assert gateway.tool_trace.count("Requested one bounded action-schema correction") == 1

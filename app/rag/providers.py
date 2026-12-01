@@ -310,19 +310,22 @@ class FixedAnswerProvider(AnswerProvider):
         return _answer_from_evidence(evidence, question)
 
 def related_semantic_passages(
-    evidence: list[dict[str, object]], question: str,
+    evidence: list[dict[str, object]], question: str, *, require_topic_match: bool = False,
 ) -> GroundedAnswer | None:
     if policy_offer_terms(question):
         return None
     terms = query_terms(question)
+    if require_topic_match:
+        terms -= {"approve", "approval", "company", "policy", "employee", "employees", "require", "must", "did"}
     candidates = []
     for index, item in enumerate(evidence, 1):
-        if not item.get("_semantic_match"):
+        if not require_topic_match and not item.get("_semantic_match"):
             continue
         for line in _sentences(_clean_source(str(item["content"]))):
             words = tokenize(line)
-            if len(words) >= 5:
-                candidates.append((len(terms.intersection(words)), index, line))
+            matches = len(terms.intersection(words))
+            if len(words) >= 5 and (not require_topic_match or matches >= 2):
+                candidates.append((matches, index, line))
     candidates.sort(key=lambda candidate: -candidate[0])
     points = []
     seen = set()
@@ -338,7 +341,11 @@ def related_semantic_passages(
             break
     if not points:
         return None
-    text = "I found these related passages:\n" + "\n".join(f"- {point.text}" for point in points)
+    heading = (
+        "I couldn't verify a complete answer. These passages may help:"
+        if require_topic_match else "I found these related passages:"
+    )
+    text = heading + "\n" + "\n".join(f"- {point.text}" for point in points)
     return _grounded(text, points, evidence)
 
 

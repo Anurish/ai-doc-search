@@ -10,6 +10,10 @@
     "projects": {
       "filename": "Project-Notes.csv",
       "text": "Cedar Dashboard processed sales reports using Python and SQL. Spruce Portal used React to display support tickets."
+    },
+    "fieldwork": {
+      "filename": "Fieldwork-Rules.csv",
+      "text": "Fieldwork travel requires written approval from the operations director. Protective equipment purchases require supervisor approval and are reimbursed up to $180. Certification courses require manager approval and become eligible after 45 days of membership. Approved certification costs are covered up to $400."
     }
   },
   "cases": [
@@ -148,6 +152,87 @@
       ],
       "expected": [],
       "agent": false
+    },
+    {
+      "id": "leave-compound",
+      "question": "How many paid annual leave days do full-time employees receive and when does carried-over leave expire?",
+      "documents": [
+        "policy"
+      ],
+      "expected": [
+        "18",
+        "March 31"
+      ],
+      "agent": false
+    },
+    {
+      "id": "incident-and-abroad",
+      "question": "After a laptop goes missing, how soon should IT be notified and who must approve working remotely from a foreign country?",
+      "documents": [
+        "policy"
+      ],
+      "expected": [
+        "one hour",
+        "HR",
+        "IT"
+      ],
+      "agent": true
+    },
+    {
+      "id": "incident-and-unavailable",
+      "question": "After a laptop goes missing, how soon should IT be notified and how much is the replacement-device deductible?",
+      "documents": [
+        "policy"
+      ],
+      "expected": [
+        "one hour",
+        "couldn't verify"
+      ],
+      "agent": true
+    },
+    {
+      "id": "complete-remote-policy",
+      "question": "Explain the complete remote work policy, including restrictions, exceptions and approval requirements.",
+      "documents": [
+        "policy"
+      ],
+      "expected": [
+        "two days",
+        "10 business days",
+        "HR and IT"
+      ],
+      "agent": true
+    },
+    {
+      "id": "cedarworks-action-plan",
+      "question": "I am a full-time employee who joined Cedarworks 60 days ago. I want to work remotely from another country, purchase $450 of home-office equipment and enroll in a $900 professional training course. Assuming my budgets are unused, prepare an action plan explaining my eligibility, required approvals, reimbursement amounts and personal expenses.",
+      "documents": [
+        "policy"
+      ],
+      "expected": [
+        "HR and IT",
+        "$300",
+        "$150",
+        "30",
+        "$750"
+      ],
+      "agent": true
+    },
+    {
+      "id": "fieldwork-action-plan",
+      "question": "I am a member who joined 20 days ago. I want to travel for fieldwork, purchase $260 of protective equipment and register for a $520 certification course. Prepare an action plan covering approvals, eligibility, reimbursement and my expenses.",
+      "documents": [
+        "fieldwork"
+      ],
+      "expected": [
+        "operations director",
+        "$180",
+        "$80",
+        "25",
+        "$400",
+        "$120"
+      ],
+      "agent": true
     }
   ]
 }

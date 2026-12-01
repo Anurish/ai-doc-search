@@ -185,6 +185,7 @@ async def list_documents(
         .where(
             Document.organization_id == organization_id,
             Document.workspace_id == workspace_id,
+            Document.uploader_id == user.id,
         )
         .order_by(Document.created_at.desc())
     )
@@ -220,6 +221,7 @@ async def download_document(
             Document.id == document_id,
             Document.organization_id == organization_id,
             Document.workspace_id == workspace_id,
+            Document.uploader_id == user.id,
         )
     )
     if document is None:
@@ -265,6 +267,7 @@ async def delete_document(
             Document.id == document_id,
             Document.organization_id == organization_id,
             Document.workspace_id == workspace_id,
+            Document.uploader_id == user.id,
         )
     )
     if document is None:
@@ -316,6 +319,7 @@ async def list_extracted_sections(
             Document.id == document_id,
             Document.organization_id == organization_id,
             Document.workspace_id == workspace_id,
+            Document.uploader_id == user.id,
         )
     )
     if document is None:
@@ -346,6 +350,7 @@ async def generate_chunks(
             Document.id == document_id,
             Document.organization_id == organization_id,
             Document.workspace_id == workspace_id,
+            Document.uploader_id == user.id,
         )
     )
     if document is None:
@@ -373,7 +378,7 @@ async def list_chunks(
     session: AsyncSession = Depends(get_db_session),
 ) -> list[DocumentChunk]:
     await require_workspace_access(organization_id, workspace_id, user, session)
-    await authorize_document_ids(session, organization_id, workspace_id, [document_id])
+    await authorize_document_ids(session, organization_id, workspace_id, [document_id], owner_id=user.id)
     chunks = await session.scalars(
         select(DocumentChunk)
         .where(DocumentChunk.document_id == document_id)

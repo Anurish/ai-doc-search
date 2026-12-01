@@ -78,3 +78,29 @@ def test_extensionless_directive_clarifies_unmatched_names_and_can_read_partial_
 def test_broad_scoped_followups_use_overview_samples(question):
     assert _is_overview(question, [uuid4()])
     assert not _is_overview("what are the main points about dividend income?", [uuid4()])
+
+
+
+@pytest.mark.parametrize("name", [
+    "Cedarworks-Company-Policy.pdf\u201d",
+    "\u201cCedarworks-Company-Policy.pdf\u201d",
+    '"Cedarworks-Company-Policy.pdf".',
+])
+def test_quoted_filename_preserves_overview_intent(name):
+    policy = document("Cedarworks-Company-Policy.pdf")
+    scope = resolve_document_scope(f"Summarize {name}", [policy], [policy.id], [])
+    assert scope.clarification is None
+    assert scope.document_ids == [policy.id]
+    assert _is_overview(scope.question, scope.document_ids)
+
+
+
+def test_summary_with_bare_extra_line_asks_what_to_do():
+    from app.api.routes.conversations import resolve_chat_scope
+
+    policy = document("Cedarworks-Company-Policy.pdf")
+    question = "Summarize Cedarworks-Company-Policy.pdf"
+    scope = resolve_chat_scope(question + "\nDDocuMind", [policy], [policy.id], [])
+    assert scope.clarification and "ignore the extra line" in scope.clarification
+    for text in (question, question + "\nFocus on annual leave."):
+        assert resolve_chat_scope(text, [policy], [policy.id], []).clarification is None

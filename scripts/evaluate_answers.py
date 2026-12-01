@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 import httpx
 from sqlalchemy import select
 
+from app.core.config import get_settings
 from app.core.database import close_database, get_db_session
 from app.ingestion.service import process_document
 from app.main import app
@@ -23,6 +24,7 @@ async def main() -> None:
     root = Path(__file__).resolve().parents[1]
     dataset = json.loads((root / "examples/answer-evaluation.json").read_text(encoding="utf-8"))
     use_agent = os.environ.get("DOCUMIND_EVAL_CLOUD") == "1"
+    auto_cloud = os.environ.get("DOCUMIND_EVAL_AUTO_CLOUD") == "1"
     credentials = {"email": f"eval-{uuid4().hex}@example.com", "password": "a-synthetic-evaluation-password"}
 
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
@@ -53,8 +55,13 @@ async def main() -> None:
             document_ids[alias] = document["id"]
             await process_document(UUID(document["id"]))
 
+        selected_case = os.environ.get("DOCUMIND_EVAL_CASE")
         for case in dataset["cases"]:
-            modes = ["basic", "semantic"]
+            if selected_case and case["id"] != selected_case:
+                continue
+            if auto_cloud and not case["agent"]:
+                continue
+            modes = ["auto"] if auto_cloud else ["basic", "semantic", "auto"]
             if use_agent and case["agent"]:
                 modes.append("agent")
             for mode in modes:
@@ -64,7 +71,9 @@ async def main() -> None:
                     "question": case["question"], "document_ids": [
                         document_ids[alias] for alias in case["documents"]
                     ],
-                    "mode": mode, "allow_cloud": mode == "agent",
+                    "mode": mode, "allow_cloud": mode == "agent" or auto_cloud,
+                    "cloud_providers": list(get_settings().configured_providers()[:1])
+                    if mode == "agent" or auto_cloud else [],
                 })
                 latency = round((perf_counter() - started) * 1000)
                 async for session in get_db_session():
@@ -77,9 +86,12 @@ async def main() -> None:
                 print(json.dumps({
                     "case": case["id"], "requested_mode": mode,
                     "actual_mode": answer["research_mode"], "ms": latency,
+                    "provider": answer.get("cloud_provider"),
+                    "provider_calls": details.get("provider_calls", {}),
                     "cloud_requests": details.get("cloud_requests", 0),
                     "cloud_tokens": details.get("cloud_tokens", 0),
                     "notice": answer["research_notice"], "text": answer["content"],
+                    "steps": answer.get("research_steps", []),
                     "citations": [
                         {key: citation[key] for key in ("document_name", "page_number", "excerpt")}
                         for citation in answer["citations"]

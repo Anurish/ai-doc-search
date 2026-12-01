@@ -151,7 +151,7 @@ def insufficient_evidence_node(state: ChatWorkflowState) -> ChatWorkflowState:
 
 def _chat_route(state: ChatWorkflowState) -> str:
     route = state["route"]
-    if route in {"greeting", "general"}:
+    if route in {"greeting", "general", "arithmetic"}:
         return "direct"
     if route == "metadata":
         return "metadata"

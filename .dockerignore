@@ -7,3 +7,14 @@ __pycache__/
 .env
 .env.*
 tests/
+
+# Local data and generated artifacts are outside the application build context.
+backups/
+models/
+local-documents/
+test-results/
+playwright-report/
+.fastembed_cache/
+.huggingface/
+frontend/node_modules/
+frontend/.next/

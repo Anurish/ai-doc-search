@@ -102,15 +102,30 @@ export function ChatTurn({ message, documents }: { message: ChatMessage; documen
   return (
     <article className="chatMessage assistant" aria-label="DocuMind answer">
       {message.research_notice && <p role="status">{message.research_notice}</p>}
-      {!!message.research_steps?.length && (
-        <details><summary>Research activity</summary>
-          <ul>{message.research_steps.map((step, index) => <li key={index}>{step}</li>)}</ul>
-        </details>
-      )}
 
       <div className="answerByline"><span aria-hidden="true" className="assistantMark">D</span>DocuMind</div>
-      {message.research_mode === "agent" && <small>AI interpretation with verified excerpts</small>}
+      {message.research_mode && (
+        <small>
+          {message.research_mode === "agent" ? (message.cloud_provider === "groq" ? "Groq" : message.cloud_provider === "gemini" ? "Gemini" : "Cloud research") :
+            message.cloud_requests ? "Local fallback after cloud research" : "Local"}
+        </small>
+      )}
       <AnswerText text={message.content} />
+      {(!!message.execution_details?.length || !!message.research_steps?.length || message.cloud_requests != null) && (
+        <details className="executionDetails">
+          <summary>Execution details</summary>
+          <dl>
+            {(message.execution_details?.length ? message.execution_details :
+              message.cloud_requests != null ? [{ label: "Recorded cloud calls", status: String(message.cloud_requests) }] : []
+            ).map(({ label, status }) => (
+              <div key={label}><dt>{label}</dt><dd>{status}</dd></div>
+            ))}
+          </dl>
+          {!!message.research_steps?.length && (
+            <ul>{message.research_steps.map((step, index) => <li key={index}>{step}</li>)}</ul>
+          )}
+        </details>
+      )}
       {message.citations?.length > 0 && (
         <div className="citationList">
           <h3>{message.citations.length === 1 ? "Source" : "Sources"}</h3>

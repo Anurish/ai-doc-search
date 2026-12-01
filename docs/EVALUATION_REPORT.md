@@ -27,7 +27,7 @@ This is an in-memory retrieval microbenchmark using the production embedding pro
 
 ## Paired answer-quality run
 
-The [12-question dataset](../examples/answer-evaluation.json) uses the fictional Cedarworks policy, a travel memo with a conflicting cap, and project notes. The [runner](../scripts/evaluate_answers.py) uploaded these fixtures to a disposable Compose stack, indexed them, and called the real chat route. Basic and Semantic Search ran on all 12 questions. Agentic mode ran on the seven flagged questions with live Gemini and per-request consent. See the [recorded answers, excerpts, modes, and timings](answer-evaluation-results.jsonl).
+The original 12 questions in the [evaluation dataset](../examples/answer-evaluation.json) uses the fictional Cedarworks policy, a travel memo with a conflicting cap, and project notes. The [runner](../scripts/evaluate_answers.py) uploaded these fixtures to a disposable Compose stack, indexed them, and called the real chat route. Basic and Semantic Search ran on all 12 questions. Agentic mode ran on the seven flagged questions with live Gemini and per-request consent. See the [recorded answers, excerpts, modes, and timings](answer-evaluation-results.jsonl).
 
 Scores were reviewed against the full synthetic sources. A **complete grounded answer** supplies all requested facts with supporting evidence, or explicitly abstains when the selected documents lack the information. **Faithfulness** checks whether the cited text supports the claims the response makes. Abstentions and responses without factual claims are excluded from that denominator. An irrelevant quotation can be faithful to its source and still fail to answer the question.
 
@@ -85,3 +85,88 @@ The paid parental leave question correctly abstained with zero citations across 
 Citations for the factual responses supported the claims made. Several fallback citations were irrelevant to the question, including approval rules returned for training eligibility and page boilerplate returned for travel. For the two missing-information cases, Basic Search abstained on both and Semantic Search abstained on one. Agentic mode abstained on the only missing-information case in its subset.
 
 The next quality target is retrieving evidence for each requested rule or source and identifying which parts remain unsupported. Live completion and latency need a larger repeat run before drawing reliability conclusions.
+
+
+## Query refinement regression run
+
+Compared the previous local API image and the revised sources in one disposable Compose stack.
+Each version answered the same 13 fictional questions in Basic and Semantic Search. The BGE model
+was already cached and Gemini was disabled. The original 12 answer texts were unchanged in both modes.
+
+| Mode | Previous median | Revised median | New compound question |
+| --- | ---: | ---: | --- |
+| Basic Search | 110 ms | 71 ms | One of two requested facts before, both after |
+| Semantic Search | 174 ms | 101 ms | One of two requested facts before, both after |
+
+The revised result cited 18 annual leave days and the March 31 carryover deadline. The previous
+result cited annual leave days only. These are sequential timings from one local run. They do
+not establish a general latency improvement or a live Gemini completion-rate change.
+
+The isolated backend suite reported 139 passes and one skip. The skipped real BGE/Qdrant
+upload-search-delete test passed when enabled separately with the cached model. A subsequent focused
+run reported 10 passes, including the final workflow consent and cumulative data budget cases.
+
+
+## Objective-based Automatic research
+
+Paired 15-question synthetic run against the previous Docker API image and the revised
+working tree. Automatic was tested locally with cloud consent off. The focused suite
+passed 70 tests. Manual review scored all required facts, citations, and appropriate
+abstention on the fictional fixtures. Observed Automatic median latency was 83 ms before
+and 278 ms after. The run overlapped Docker activity, so the medians do not isolate
+the cost of corrective retrieval.
+
+| Case | Before | After | Automatic trace |
+| --- | --- | --- | --- |
+| Lost laptop | No supporting passage | Report to IT within one hour | Time requirement checked, rephrased search, supported |
+| Training eligibility | Unrelated approval rules | 90 calendar days, cited with the training rule | Time requirement supported |
+| Remote work abroad | Unrelated approval rules | Written approval from HR and IT | Approval requirement supported |
+| Incident response and remote work abroad | Both parts unresolved | One hour and HR/IT, with separate sources | Time retry recovered deadline, approval supported |
+| Incident response and deductible | Both parts unresolved | One hour, deductible explicitly unresolved | Time retry succeeded, amount retry unresolved |
+| Missing project budget | Project technology excerpt | Explicit abstention | Amount retry unresolved |
+
+The local verifier recognizes a limited set of answer shapes and bounded paraphrases.
+It does not establish semantic entailment for arbitrary claims. Current source
+clarification and optional approval continue to use the existing paths.
+
+
+## Automatic cloud consent
+
+An isolated API round trip with a fictional CSV verified that Automatic saves an awaiting-consent
+checkpoint with zero provider calls. The same question and document scope are used when resuming.
+Continue locally made zero calls. A request to edit the question on resume returned HTTP 422,
+and repeated completion returned HTTP 409.
+
+With the mocked Gemini transport, approval made two calls. The server blocked the first tool
+action because its document alias was outside the authorized scope. The second call returned
+a cited answer that passed the server checks.
+
+The live run made one Gemini call after approval. Gemini rejected it with HTTP 400. The backend
+trace recorded resumed consent, local evidence loaded, one provider call, no semantic validation,
+and a cited local fallback. No non-fictional documents were used during live verification.
+
+
+## Gemini deadline diagnosis
+
+A synthetic reproduction using Automatic's eight-second timeout returned HTTP 400,
+INVALID_ARGUMENT: "Manually set deadline 8s is too short. Minimum allowed deadline is 10s."
+The configured key, gemini-3.1-flash-lite model, structured schema, and generation settings
+all worked when sent with a valid deadline. The gateway now sends at least ten seconds to
+Gemini and enforces the configured shorter timeout locally. HTTP 400 is terminal.
+
+
+## Scenario action validation and combined costs
+
+A live Cedarworks reproduction captured an HTTP 200 Groq response with seven claims.
+The former shared schema allowed five. Both providers now accept up to eight claims,
+normalize calculator jobs, and can request one schema correction without extending
+the overall turn budget. Eligibility conclusions use the exact cited threshold and
+the user's stated tenure. Other negative claims still require supporting evidence.
+
+The focused suite passed 74 tests. In the Cedarworks retest Groq made four calls,
+verified two calculations, and attempted one quotation correction. The final draft
+was rejected for an unsupported numeric claim. The cited local result returned
+$1,350 planned spending, $1,050 conditional coverage, $300 conditional personal
+cost, and $1,050 personal cost if paying before training eligibility while the
+equipment benefit is approved. The fieldwork retest exercised the bounded schema
+correction after an invalid claim source number, then fell back when Groq hit quota.

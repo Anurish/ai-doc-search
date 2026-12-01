@@ -53,7 +53,10 @@ export type ChatMessage = {
   created_at: string;
   citations: Citation[];
   research_mode?: string | null;
+  cloud_provider?: string | null;
+  cloud_requests?: number | null;
   research_notice?: string | null;
   research_steps?: string[];
+  execution_details?: { label: string; status: string }[];
   document_ids?: string[] | null;
 };

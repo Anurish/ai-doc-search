@@ -1384,6 +1384,34 @@ select:focus-visible {
 }
 .researchControls select { font: inherit; }
 
+.researchOptions {
+  padding: 0.35rem 1rem;
+}
+
+.researchOptions summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.chatPanel:has(.researchReview) {
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+}
+
+.researchReview {
+  max-height: 35dvh;
+  overflow-y: auto;
+  border-block: 1px solid var(--line);
+  background: #f3f8f7;
+}
+
+.researchReview p {
+  flex: 1 0 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .documentRow.withReindex {
   grid-template-columns: 42px minmax(0, 1fr) max-content repeat(3, 36px);
 }
@@ -1396,4 +1424,33 @@ select:focus-visible {
     gap: 4px;
   }
   .documentRow.withReindex .iconButton { width: 28px; }
+}
+
+
+.executionDetails {
+  margin: 0.65rem 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.executionDetails summary { cursor: pointer; }
+.executionDetails dl { margin: 0.5rem 0; }
+.executionDetails dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+  padding: 0.35rem 0;
+}
+.executionDetails dd { margin: 0; }
+
+
+.researchReview.consentCard {
+  display: grid;
+  gap: 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.9rem;
+  max-height: none;
 }

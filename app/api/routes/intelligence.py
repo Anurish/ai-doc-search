@@ -21,12 +21,15 @@ async def load_authorized_documents(
     organization_id: UUID,
     workspace_id: UUID,
     session: AsyncSession,
+    *,
+    owner_id: UUID,
 ) -> list[Document]:
     documents = await session.scalars(
         select(Document).where(
             Document.id.in_(document_ids),
             Document.organization_id == organization_id,
             Document.workspace_id == workspace_id,
+            Document.uploader_id == owner_id,
         )
     )
     found = list(documents)
@@ -54,6 +57,7 @@ async def compare_documents(
         organization_id,
         workspace_id,
         session,
+        owner_id=user.id,
     )
 
     document_sections = {}
@@ -97,6 +101,7 @@ async def extract_structured(
         organization_id,
         workspace_id,
         session,
+        owner_id=user.id,
     )
 
     evidence_parts = []

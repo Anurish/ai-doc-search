@@ -21,7 +21,7 @@ AI_EXTRAS=[semantic]
 EMBEDDING_MODEL=BAAI/bge-small-en-v1.5
 ```
 
-The embedding artifact is downloaded on first use and cached in a named volume. Use the re-index button on existing completed documents. For Agentic AI Research, set `AI_EXTRAS=[semantic,agent]`, `LLM_PROVIDER=gemini`, and a server-only `GEMINI_API_KEY`. The default is `gemini-3.1-flash-lite`, a structured-output-capable model with a listed free tier. [Model documentation](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite) ? [Pricing and tiers](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.1-flash-lite) Use a project with an unpaid quota and no billing when accidental charges are a concern. The app cannot inspect the account's billing status. Use sanitized or synthetic samples for a public demo.
+The embedding artifact downloads on first use and is cached in a named volume. Re-index previously uploaded documents after changing the settings. For optional cloud research, see the [README provider configuration](../README.md#optional-search-and-provider-configuration) for Groq, Gemini, and provider-specific consent. The app cannot inspect billing status. Use synthetic samples for a public demo.
 
 Run the optional benchmark from the project root after enabling Semantic Search:
 

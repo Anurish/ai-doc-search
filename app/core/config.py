@@ -37,7 +37,17 @@ class Settings(BaseSettings):
     redis_password: str = Field(validation_alias="REDIS_PASSWORD")
     document_queue_name: str = "documind:documents"
     gemini_api_key: str = Field(default="", validation_alias="GEMINI_API_KEY", repr=False)
-    llm_provider: Literal["disabled", "gemini"] = "disabled"
+    groq_api_key: str = Field(default="", validation_alias="GROQ_API_KEY", repr=False)
+    groq_model: str = "openai/gpt-oss-120b"
+    llm_provider: Literal["disabled", "gemini", "groq"] = "disabled"
+    llm_fallback_provider: Literal["disabled", "gemini"] = "disabled"
+
+    def configured_providers(self) -> tuple[str, ...]:
+        if self.llm_provider == "groq":
+            if not self.groq_api_key:
+                return ()
+            return ("groq", "gemini") if self.llm_fallback_provider == "gemini" and self.gemini_api_key else ("groq",)
+        return ("gemini",) if self.llm_provider == "gemini" and self.gemini_api_key else ()
     gemini_model: str = "gemini-3.1-flash-lite"
     embedding_model: str = ""
     embedding_cache_dir: str = "/models"
@@ -48,6 +58,12 @@ class Settings(BaseSettings):
     agent_timeout: float = Field(default=35, gt=0, le=90)
     request_timeout: float = Field(default=12, gt=0, le=30)
     redact_cloud_text: bool = True
+    cloud_blocked_workspaces: str = ""
+    max_cloud_payload_bytes: int = Field(default=12000, ge=1024, le=64000)
+
+    def allows_workspace_cloud(self, workspace_id: object) -> bool:
+        blocked = {item.strip().casefold() for item in self.cloud_blocked_workspaces.split(",")}
+        return "*" not in blocked and str(workspace_id).casefold() not in blocked
     dense_relevance_threshold: float = Field(default=0.55, ge=0.20, le=1)
     lexical_relevance_threshold: float = Field(default=0.35, ge=0, le=1)
     qdrant_endpoint: str = Field(
