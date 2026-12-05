@@ -19,12 +19,14 @@ test("register, sign in again, and open the document and chat views", async ({ p
 
   await page.getByTitle("Sign out").click();
   await expect(page).toHaveURL(/\/login$/);
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(password);
+  const signIn = page.getByRole("button", { name: "Sign in", exact: true });
+  const loginForm = page.locator("form").filter({ has: signIn });
+  await loginForm.getByLabel("Email").fill(email);
+  await loginForm.getByLabel("Password").fill(password);
   const login = page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/auth/session",
   );
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await signIn.click();
   expect((await login).status()).toBe(200);
   await expect(page).toHaveURL(/\/app$/);
   await expect(page.getByText(email)).toBeVisible();
@@ -32,9 +34,11 @@ test("register, sign in again, and open the document and chat views", async ({ p
   await expect(page.getByText(email)).toBeVisible();
 
   await expect(page.getByRole("button", { name: "Documents" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: "Documents", exact: true })).toBeVisible();
   const chat = page.getByRole("button", { name: "AI Assistant" });
   await chat.click();
   await expect(chat).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: "Document chat" })).toBeVisible();
   await page.getByTitle("Sign out").click();
   await expect(page).toHaveURL(/\/login$/);
 });
