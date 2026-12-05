@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
 from fastapi.responses import Response
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -38,13 +38,14 @@ from app.models.documents import (
 )
 from app.models.identity import User, Workspace, WorkspaceMember
 from app.api.document_access import authorize_document_ids
+from app.indexing.hybrid import delete_chunks, index_chunks
 from app.indexing.qdrant import delete_document_points
 
 router = APIRouter(tags=["documents"])
 
 logger = logging.getLogger(__name__)
 
-ALLOWED_EXTENSIONS = {".pdf", ".csv", *OOXML_MAIN_PARTS}
+ALLOWED_EXTENSIONS = {".pdf", ".csv", ".txt", *OOXML_MAIN_PARTS}
 
 
 async def require_workspace_access(
@@ -113,6 +114,18 @@ async def upload_document(
         )
 
     checksum = sha256(content).hexdigest()
+    scope_hash = sha256(user.id.bytes + workspace_id.bytes + bytes.fromhex(checksum)).digest()
+    await session.execute(select(func.pg_advisory_xact_lock(
+        int.from_bytes(scope_hash[:8], byteorder="big", signed=True),
+    )))
+    duplicate = await session.scalar(select(Document.id).where(
+        Document.workspace_id == workspace_id,
+        Document.uploader_id == user.id,
+        Document.sha256 == checksum,
+        Document.status != DocumentStatus.FAILED.value,
+    ).limit(1))
+    if duplicate is not None:
+        raise HTTPException(status_code=409, detail="This file is already in this workspace")
     document_id = uuid4()
     object_key = (
         f"organizations/{organization_id}/workspaces/{workspace_id}"
@@ -149,14 +162,14 @@ async def upload_document(
     session.add_all([version, job])
 
     try:
-        upload_object(object_key, BytesIO(content), content_type)
+        await run_in_threadpool(upload_object, object_key, BytesIO(content), content_type)
         await session.commit()
     except Exception:
         await session.rollback()
         raise
 
     try:
-        enqueue_document(str(document.id))
+        await run_in_threadpool(enqueue_document, str(document.id))
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -266,16 +279,21 @@ async def delete_document(
             Document.organization_id == organization_id,
             Document.workspace_id == workspace_id,
             Document.uploader_id == user.id,
-        )
+        ).with_for_update()
     )
     if document is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+
+    try:
+        await delete_chunks(workspace_id, user.id, document_id)
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="Search index unavailable for deletion") from exc
 
     versions = await session.scalars(
         select(DocumentVersion).where(DocumentVersion.document_id == document.id)
     )
     for version in versions:
-        delete_object(version.object_key)
+        await run_in_threadpool(delete_object, version.object_key)
 
     chunks = await session.scalars(
         select(DocumentChunk).where(DocumentChunk.document_id == document.id)
@@ -425,6 +443,7 @@ async def index_document(
         if provider.enabled:
             chunks = await generate_document_chunks(session, document.id, provider, commit=False)
         count = await index_document_chunks(document, chunks)
+        await index_chunks(document, chunks)
         await session.commit()
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc

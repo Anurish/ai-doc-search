@@ -4,6 +4,7 @@ import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { ChatTurn, ScopePicker } from "./chat";
+import { LocalSearch } from "./local-search";
 import { useAuth } from "@/lib/auth";
 import type {
   ChatMessage,
@@ -759,10 +760,15 @@ export default function WorkspacePage() {
               )}
             </section>
             <aside className="rightColumn">
+              {activeWorkspace && (
+                <LocalSearch key={workspaceKey}
+                  path={"/organizations/" + organizationId + "/workspaces/" + workspaceId}
+                  documents={documents} />
+              )}
               <section className="panel compactPanel">
                 <h3>Upload document</h3>
                 <form onSubmit={uploadDocument} className="compactForm">
-                  <label className="filePicker"><input key={fileInputKey} type="file" accept=".pdf,.docx,.xlsx,.csv,.pptx" onChange={(event: ChangeEvent<HTMLInputElement>) => setUploadFile(event.target.files?.[0] ?? null)} /><span>{uploadFile?.name ?? "Choose a file"}</span></label>
+                  <label className="filePicker"><input key={fileInputKey} type="file" accept=".pdf,.docx,.txt,.xlsx,.csv,.pptx" onChange={(event: ChangeEvent<HTMLInputElement>) => setUploadFile(event.target.files?.[0] ?? null)} /><span>{uploadFile?.name ?? "Choose a file"}</span></label>
                   <button className="primaryButton" disabled={!uploadFile || busy || !workspaceId}>{busy ? "Uploading…" : "Upload"}</button>
                 </form>
               </section>

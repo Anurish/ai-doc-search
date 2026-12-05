@@ -1,4 +1,4 @@
-﻿from io import BytesIO
+from io import BytesIO
 from zipfile import BadZipFile, ZipFile
 
 OOXML_MAIN_PARTS = {
@@ -14,7 +14,7 @@ MAX_EXPANDED_ENTRY_SIZE = 100 * 1024 * 1024
 def matches_document_format(extension: str, content: bytes) -> bool:
     if extension == ".pdf":
         return content.startswith(b"%PDF-") and b"%%EOF" in content[-1024:]
-    if extension == ".csv":
+    if extension in {".csv", ".txt"}:
         try:
             content.decode("utf-8-sig")
         except UnicodeDecodeError:

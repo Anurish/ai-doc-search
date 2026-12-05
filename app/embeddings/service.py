@@ -1,5 +1,6 @@
+from hashlib import sha256
 from math import isfinite
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -65,7 +66,9 @@ async def generate_document_chunks(
         key = (position, chunk.content, chunk.page_number, chunk.section_name)
         record = existing.pop(key, None)
         if record is None:
+            identity = sha256(repr(key).encode("utf-8")).hexdigest()
             record = DocumentChunk(
+                id=uuid5(document_id, identity),
                 document_id=document_id,
                 position=position,
                 content=chunk.content,

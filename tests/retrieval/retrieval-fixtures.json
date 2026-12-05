@@ -1,0 +1,414 @@
+{
+  "documents": [
+    {
+      "id": "policy-training",
+      "category": "Company policies",
+      "text": "Professional training eligibility begins after probation for permanent staff. An employee submits a course proposal to their line manager, and Human Resources must approve it before enrollment."
+    },
+    {
+      "id": "policy-hybrid",
+      "category": "Company policies",
+      "text": "New recruits work on site for their first 90 calendar days. A manager may authorize hybrid work after that period."
+    },
+    {
+      "id": "policy-abroad",
+      "category": "Company policies",
+      "text": "International remote work requires written approvals from Human Resources and Information Security before departure. The employee's manager must submit the request at least 21 days beforehand."
+    },
+    {
+      "id": "financial-training",
+      "category": "Financial reports",
+      "text": "The approved annual training budget is USD 84,000 across the company for fiscal year 2026. The allocation is centrally managed by Finance."
+    },
+    {
+      "id": "contract-renewal",
+      "category": "Contracts",
+      "text": "The maintenance agreement renews automatically unless either party gives the other written non-renewal notice at least 60 calendar days before the current term expires."
+    },
+    {
+      "id": "manual-orchid",
+      "category": "Technical manuals",
+      "text": "The ORCHID exception record is archived in the restricted Incident Vault under collection IV-17. Keep this record for seven years after closure."
+    },
+    {
+      "id": "paper-follow-up",
+      "category": "Research papers",
+      "text": "The trial followed participants only through week four. Benefits after day 28 are unmeasured; the short follow-up does not establish durability or rule out rebound effects."
+    },
+    {
+      "id": "policy-travel",
+      "category": "Company policies",
+      "text": "Submit business travel expenses through the expense portal within 14 calendar days after returning. An itemized receipt must accompany each claim."
+    },
+    {
+      "id": "policy-equipment",
+      "category": "Company policies",
+      "text": "Home-office equipment reimbursement is limited to USD 350 per employee per calendar year. Purchases require manager approval in writing before ordering."
+    },
+    {
+      "id": "policy-annual",
+      "category": "Company policies",
+      "text": "Employees receive 24 days of paid annual vacation leave per year, prorated for part-time employment. Managers approve vacation dates through the time-off portal."
+    },
+    {
+      "id": "contract-insurance",
+      "category": "Contracts",
+      "text": "The supplier must maintain professional liability insurance of EUR 2 million for each claim. Proof is due 10 days before service commencement."
+    },
+    {
+      "id": "contract-dispute",
+      "category": "Contracts",
+      "text": "Contract dispute notices are sent by registered mail to the legal department. The parties must attempt mediation before commencing arbitration in Dublin."
+    },
+    {
+      "id": "manual-reset",
+      "category": "Technical manuals",
+      "text": "Gateway AX-741 is reset using the recessed button held for 12 seconds. Wait for the amber status indicator to stop flashing before reconnecting power."
+    },
+    {
+      "id": "manual-calibration",
+      "category": "Technical manuals",
+      "text": "Calibrate the PTX-9 pressure transducer at zero and at 250 kPa using a traceable reference gauge. Record readings on service form CAL-22."
+    },
+    {
+      "id": "financial-margin",
+      "category": "Financial reports",
+      "text": "North Division reported a 17.3 percent operating margin in the second quarter. Higher freight charges offset some of the manufacturing savings."
+    },
+    {
+      "id": "financial-reserve",
+      "category": "Financial reports",
+      "text": "The warranty provision at 31 March 2026 was GBP 620,000. The controller reviews the reserve monthly using actual claims cost."
+    },
+    {
+      "id": "paper-cohort",
+      "category": "Research papers",
+      "text": "The observational cohort enrolled 317 adults from two urban clinics. Individuals taking immunosuppressive medication were excluded at recruitment."
+    },
+    {
+      "id": "paper-measure",
+      "category": "Research papers",
+      "text": "The primary endpoint was measured by blinded assessors using the six-minute walk test. Inter-rater agreement was evaluated with the intraclass correlation coefficient."
+    },
+    {
+      "id": "csv-inventory",
+      "category": "Structured CSV data",
+      "text": "sku,warehouse,quantity,reorder_date\nRB-208,West Annex,41,2026-09-18\nME-905,River Depot,7,2026-09-14"
+    },
+    {
+      "id": "csv-routing",
+      "category": "Structured CSV data",
+      "text": "route_code,responsible_lead,inspection_date\nZR-602,Nina Calder,2026-11-24\nBQ-083,Arun Vale,2026-12-02"
+    }
+  ],
+  "development": [
+    {
+      "question": "What are the eligibility and approval requirements for professional training?",
+      "relevant": [
+        "policy-training"
+      ]
+    },
+    {
+      "question": "Who qualifies for a work-funded course?",
+      "relevant": [
+        "policy-training"
+      ]
+    },
+    {
+      "question": "How long must a recently recruited staff member attend the office before working from home?",
+      "relevant": [
+        "policy-hybrid"
+      ]
+    },
+    {
+      "question": "What is the on-site period for new hires?",
+      "relevant": [
+        "policy-hybrid"
+      ]
+    },
+    {
+      "question": "What authorization is necessary before an employee performs their duties from a foreign country?",
+      "relevant": [
+        "policy-abroad"
+      ]
+    },
+    {
+      "question": "Do I need IT security approval to work overseas?",
+      "relevant": [
+        "policy-abroad"
+      ]
+    },
+    {
+      "question": "What is the annual training budget?",
+      "relevant": [
+        "financial-training"
+      ]
+    },
+    {
+      "question": "How much did Finance allocate to courses in FY2026?",
+      "relevant": [
+        "financial-training"
+      ]
+    },
+    {
+      "question": "What notice is required for contract renewal?",
+      "relevant": [
+        "contract-renewal"
+      ]
+    },
+    {
+      "question": "What is the agreement's automatic renewal notification period?",
+      "relevant": [
+        "contract-renewal"
+      ]
+    },
+    {
+      "question": "Where is the ORCHID exception record archived and how long is it retained?",
+      "relevant": [
+        "manual-orchid"
+      ]
+    },
+    {
+      "question": "Which collection stores ORCHID records?",
+      "relevant": [
+        "manual-orchid"
+      ]
+    },
+    {
+      "question": "What are the limitations of the intervention beyond week four?",
+      "relevant": [
+        "paper-follow-up"
+      ]
+    },
+    {
+      "question": "Did the trial measure effects after day 28?",
+      "relevant": [
+        "paper-follow-up"
+      ]
+    },
+    {
+      "question": "What is the deadline for submitting business travel expenses?",
+      "relevant": [
+        "policy-travel"
+      ]
+    },
+    {
+      "question": "How soon after a trip must receipts be filed?",
+      "relevant": [
+        "policy-travel"
+      ]
+    },
+    {
+      "question": "What are the equipment reimbursement limit and approval requirements?",
+      "relevant": [
+        "policy-equipment"
+      ]
+    },
+    {
+      "question": "What is the home office hardware allowance?",
+      "relevant": [
+        "policy-equipment"
+      ]
+    },
+    {
+      "question": "How much annual vacation leave do staff receive?",
+      "relevant": [
+        "policy-annual"
+      ]
+    },
+    {
+      "question": "How are vacation days handled for part-timers?",
+      "relevant": [
+        "policy-annual"
+      ]
+    },
+    {
+      "question": "What professional liability coverage must the supplier carry?",
+      "relevant": [
+        "contract-insurance"
+      ]
+    },
+    {
+      "question": "Where does arbitration take place?",
+      "relevant": [
+        "contract-dispute"
+      ]
+    },
+    {
+      "question": "How do I reset an AX-741 gateway?",
+      "relevant": [
+        "manual-reset"
+      ]
+    },
+    {
+      "question": "What pressure set points are used for PTX-9 calibration?",
+      "relevant": [
+        "manual-calibration"
+      ]
+    },
+    {
+      "question": "What was the North Division operating margin in Q2?",
+      "relevant": [
+        "financial-margin"
+      ]
+    },
+    {
+      "question": "What was the warranty reserve at the March close?",
+      "relevant": [
+        "financial-reserve"
+      ]
+    },
+    {
+      "question": "How many participants entered the observational cohort?",
+      "relevant": [
+        "paper-cohort"
+      ]
+    },
+    {
+      "question": "How did researchers measure the primary outcome?",
+      "relevant": [
+        "paper-measure"
+      ]
+    },
+    {
+      "question": "How many RB-208 units are in the West Annex?",
+      "relevant": [
+        "csv-inventory"
+      ]
+    },
+    {
+      "question": "Who is the responsible lead for route ZR-602?",
+      "relevant": [
+        "csv-routing"
+      ]
+    }
+  ],
+  "held_out": [
+    {
+      "question": "Can permanent staff enroll in development courses before their supervisor and HR sign off?",
+      "relevant": [
+        "policy-training"
+      ]
+    },
+    {
+      "question": "When can a newly hired colleague begin telecommuting from home?",
+      "relevant": [
+        "policy-hybrid"
+      ]
+    },
+    {
+      "question": "Which departments sign off if someone plans to telecommute across a national border?",
+      "relevant": [
+        "policy-abroad"
+      ]
+    },
+    {
+      "question": "What is the organization-wide yearly spend envelope for employee development?",
+      "relevant": [
+        "financial-training"
+      ]
+    },
+    {
+      "question": "How early does a vendor have to give written notice to stop another term?",
+      "relevant": [
+        "contract-renewal"
+      ]
+    },
+    {
+      "question": "For how long after closure is an ORCHID record kept in IV-17?",
+      "relevant": [
+        "manual-orchid"
+      ]
+    },
+    {
+      "question": "Does the experimental study establish that its benefit persists past the observation window?",
+      "relevant": [
+        "paper-follow-up"
+      ]
+    },
+    {
+      "question": "By when do returning travelers need to file their expense reimbursement claims?",
+      "relevant": [
+        "policy-travel"
+      ]
+    },
+    {
+      "question": "Must a supervisor preapprove a desk purchase, and what is the annual cap?",
+      "relevant": [
+        "policy-equipment"
+      ]
+    },
+    {
+      "question": "What is the yearly holiday allowance for regular staff?",
+      "relevant": [
+        "policy-annual"
+      ]
+    },
+    {
+      "question": "At what level must a contractor insure each professional negligence claim?",
+      "relevant": [
+        "contract-insurance"
+      ]
+    },
+    {
+      "question": "What process is required before a disagreement can go to a Dublin arbitrator?",
+      "relevant": [
+        "contract-dispute"
+      ]
+    },
+    {
+      "question": "For how long is the recessed reset switch held on gateway AX-741?",
+      "relevant": [
+        "manual-reset"
+      ]
+    },
+    {
+      "question": "Which form records the transducer setup readings?",
+      "relevant": [
+        "manual-calibration"
+      ]
+    },
+    {
+      "question": "Which cost partly canceled the North Division manufacturing savings?",
+      "relevant": [
+        "financial-margin"
+      ]
+    },
+    {
+      "question": "Who reassesses the provision using actual warranty claims, and how often?",
+      "relevant": [
+        "financial-reserve"
+      ]
+    },
+    {
+      "question": "Which medications made an applicant ineligible for the clinic-based cohort?",
+      "relevant": [
+        "paper-cohort"
+      ]
+    },
+    {
+      "question": "Which statistic evaluated measurement agreement between the blinded raters?",
+      "relevant": [
+        "paper-measure"
+      ]
+    },
+    {
+      "question": "When is the River Depot's ME-905 part due for replenishment?",
+      "relevant": [
+        "csv-inventory"
+      ]
+    },
+    {
+      "question": "On which date will Arun Vale's route BQ-083 be inspected?",
+      "relevant": [
+        "csv-routing"
+      ]
+    }
+  ],
+  "unsupported": [
+    {
+      "question": "What is the company's paid maternity leave entitlement?",
+      "relevant": []
+    }
+  ]
+}

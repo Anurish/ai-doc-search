@@ -1,0 +1,30 @@
+services:
+  postgres:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  qdrant:
+    ports: !reset []
+  rustfs:
+    ports: !reset []
+  migrate:
+    image: documind-api:phase2
+  api:
+    image: documind-api:phase2
+    ports: !override ["127.0.0.1:18000:8000"]
+    environment:
+      CORS_ORIGINS: http://127.0.0.1:13000
+  worker:
+    image: documind-api:phase2
+  frontend:
+    image: documind-frontend:phase2
+    ports: !override ["127.0.0.1:13000:3000"]
+    build:
+      args:
+        NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:18000
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:18000
+volumes:
+  model_cache:
+    external: true
+    name: ai-document-research_model_cache

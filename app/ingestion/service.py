@@ -20,6 +20,7 @@ from app.models.documents import (
     ExtractedSection,
     ProcessingJob,
 )
+from app.indexing.hybrid import index_chunks
 from app.indexing.qdrant import upsert_points
 
 logger = logging.getLogger(__name__)
@@ -172,6 +173,7 @@ async def process_document(document_id: UUID, attempt: int = 1) -> None:
                         type(exc).__name__,
                     )
 
+            await index_chunks(document, chunks)
             document.status = DocumentStatus.COMPLETED.value
             job.status = "completed"
             await session.commit()

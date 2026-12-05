@@ -1,0 +1,133 @@
+"use client";
+
+import { FormEvent, useRef, useState } from "react";
+import { api } from "@/lib/api";
+import type { DocumentItem } from "@/lib/types";
+
+type Source = {
+  source_id: string;
+  document_id: string;
+  document_name: string;
+  page: number | null;
+  section: string | null;
+  text: string;
+};
+type Section = { id: string; page_number: number | null; section_name: string | null; content: string };
+
+export function LocalSearch({ path, documents }: { path: string; documents: DocumentItem[] }) {
+  const [selection, setSelection] = useState<string[]>([]);
+  const [query, setQuery] = useState("");
+  const [matches, setMatches] = useState<Source[]>([]);
+  const [preview, setPreview] = useState<Section[]>([]);
+  const [previewId, setPreviewId] = useState("");
+  const [status, setStatus] = useState("");
+  const request = useRef(0);
+  const previewRequest = useRef(0);
+  const completed = documents.filter((document) => document.status === "completed");
+  const previewDocument = completed.find((document) => document.id === previewId);
+  const availableIds = completed.map((document) => document.id);
+  const scope = selection.filter((id) => availableIds.includes(id));
+  const searchScope = selection.length ? scope : availableIds;
+
+  async function search(event: FormEvent) {
+    event.preventDefault();
+    const current = ++request.current;
+    setMatches([]);
+    setStatus("Searching locally…");
+    try {
+      const result = await api.post<Source[]>(path + "/search", {
+        query: query.trim(),
+        document_ids: searchScope,
+      });
+      if (current !== request.current) return;
+      setMatches(result);
+      setStatus(result.length ? "" : "No local passages found.");
+    } catch (error) {
+      if (current === request.current) {
+        setStatus(error instanceof Error ? error.message : "Local search unavailable.");
+      }
+    }
+  }
+
+  async function openPreview(id: string) {
+    const current = ++previewRequest.current;
+    setPreview([]);
+    setPreviewId(id);
+    try {
+      const sections = await api.get<Section[]>(path + "/documents/" + id + "/extracted");
+      if (current === previewRequest.current) setPreview(sections);
+    } catch (error) {
+      if (current !== previewRequest.current) return;
+      setPreviewId("");
+      setStatus(error instanceof Error ? error.message : "Document preview unavailable.");
+    }
+  }
+
+  return (
+    <section className="panel compactPanel" aria-label="Local document search">
+      <h3>Local document search</h3>
+      <form className="compactForm" onSubmit={search}>
+        <label>
+          Documents to search
+          <select multiple value={scope} onChange={(event) => {
+            request.current++;
+            setSelection(Array.from(event.currentTarget.selectedOptions, (option) => option.value));
+            setMatches([]);
+            setStatus("");
+          }}>
+            {completed.map((document) => (
+              <option key={document.id} value={document.id}>{document.original_filename}</option>
+            ))}
+          </select>
+        </label>
+        <p>With no selection, search all completed documents in this workspace.</p>
+        <input aria-label="Local search query" value={query} maxLength={1000}
+          onChange={(event) => setQuery(event.target.value)} />
+        <button className="primaryButton" disabled={!query.trim() || !searchScope.length}>
+          Search locally
+        </button>
+      </form>
+      {status && <p role="status">{status}</p>}
+      <div aria-label="Local search results">
+        {matches.filter((match) => searchScope.includes(match.document_id)).map((match) => (
+          <article key={match.source_id}>
+            <h4>{match.document_name}{match.page ? ` · Page ${match.page}` : ""}
+              {match.section ? ` · ${match.section}` : ""}</h4>
+            <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{match.text}</p>
+          </article>
+        ))}
+      </div>
+      <label>
+        Preview document
+        <select value={previewDocument?.id ?? ""}
+          onChange={(event) => {
+            if (event.target.value) void openPreview(event.target.value);
+            else {
+              previewRequest.current++;
+              setPreviewId("");
+              setPreview([]);
+            }
+          }}>
+          <option value="">Select a document</option>
+          {completed.map((document) => (
+            <option key={document.id} value={document.id}>{document.original_filename}</option>
+          ))}
+        </select>
+      </label>
+      {previewDocument && (
+        <div aria-label="Document preview">
+          <h4>{previewDocument.original_filename}</h4>
+          {preview.map((section) => (
+            <article key={section.id}>
+              {(section.page_number || section.section_name) && (
+                <h5>{[section.page_number ? `Page ${section.page_number}` : "", section.section_name]
+                  .filter(Boolean).join(" · ")}</h5>
+              )}
+              <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{section.content}</p>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}

@@ -1,0 +1,215 @@
+{
+  "document_count": 20,
+  "indexing_seconds": 5.51,
+  "development": {
+    "queries": 30,
+    "strategies": {
+      "semantic": {
+        "recall@1": 0.9667,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr": 0.9833,
+        "ndcg@10": 0.9877,
+        "median_ms": 117.4,
+        "p95_ms": 355.4,
+        "misses": []
+      },
+      "keyword": {
+        "recall@1": 0.9,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr": 0.94,
+        "ndcg@10": 0.955,
+        "median_ms": 67.5,
+        "p95_ms": 112.2,
+        "misses": []
+      },
+      "hybrid": {
+        "recall@1": 0.9333,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr": 0.9667,
+        "ndcg@10": 0.9754,
+        "median_ms": 102.5,
+        "p95_ms": 150.4,
+        "misses": []
+      }
+    },
+    "hybrid_rank_regressions": [
+      {
+        "question": "What authorization is necessary before an employee performs their duties from a foreign country?",
+        "relevant": [
+          "policy-abroad"
+        ],
+        "semantic": {
+          "rank": 1,
+          "top": [
+            "policy-abroad",
+            "policy-training",
+            "policy-hybrid"
+          ]
+        },
+        "keyword": {
+          "rank": 5,
+          "top": [
+            "policy-hybrid",
+            "policy-equipment",
+            "policy-training"
+          ]
+        },
+        "hybrid": {
+          "rank": 2,
+          "top": [
+            "policy-hybrid",
+            "policy-abroad",
+            "policy-training"
+          ]
+        }
+      }
+    ]
+  },
+  "held_out": {
+    "queries": 20,
+    "strategies": {
+      "semantic": {
+        "recall@1": 0.95,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr": 0.975,
+        "ndcg@10": 0.9815,
+        "median_ms": 145.1,
+        "p95_ms": 237.5,
+        "misses": []
+      },
+      "keyword": {
+        "recall@1": 0.8,
+        "recall@5": 0.9,
+        "recall@10": 0.9,
+        "mrr": 0.8225,
+        "ndcg@10": 0.8409,
+        "median_ms": 69.9,
+        "p95_ms": 127.7,
+        "misses": [
+          "When can a newly hired colleague begin telecommuting from home?",
+          "Which departments sign off if someone plans to telecommute across a national border?"
+        ]
+      },
+      "hybrid": {
+        "recall@1": 0.85,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr": 0.9125,
+        "ndcg@10": 0.9346,
+        "median_ms": 107.2,
+        "p95_ms": 184.3,
+        "misses": []
+      }
+    },
+    "hybrid_rank_regressions": [
+      {
+        "question": "When can a newly hired colleague begin telecommuting from home?",
+        "relevant": [
+          "policy-hybrid"
+        ],
+        "semantic": {
+          "rank": 2,
+          "top": [
+            "policy-abroad",
+            "policy-hybrid",
+            "policy-annual"
+          ]
+        },
+        "keyword": {
+          "rank": null,
+          "top": [
+            "policy-equipment",
+            "policy-training"
+          ]
+        },
+        "hybrid": {
+          "rank": 4,
+          "top": [
+            "policy-equipment",
+            "policy-training",
+            "policy-abroad"
+          ]
+        }
+      },
+      {
+        "question": "Which departments sign off if someone plans to telecommute across a national border?",
+        "relevant": [
+          "policy-abroad"
+        ],
+        "semantic": {
+          "rank": 1,
+          "top": [
+            "policy-abroad",
+            "contract-dispute",
+            "csv-routing"
+          ]
+        },
+        "keyword": {
+          "rank": null,
+          "top": [
+            "contract-dispute",
+            "financial-training"
+          ]
+        },
+        "hybrid": {
+          "rank": 2,
+          "top": [
+            "contract-dispute",
+            "policy-abroad",
+            "financial-training"
+          ]
+        }
+      },
+      {
+        "question": "What is the organization-wide yearly spend envelope for employee development?",
+        "relevant": [
+          "financial-training"
+        ],
+        "semantic": {
+          "rank": 1,
+          "top": [
+            "financial-training",
+            "policy-equipment",
+            "policy-annual"
+          ]
+        },
+        "keyword": {
+          "rank": 4,
+          "top": [
+            "policy-equipment",
+            "policy-annual",
+            "manual-orchid"
+          ]
+        },
+        "hybrid": {
+          "rank": 2,
+          "top": [
+            "policy-equipment",
+            "financial-training",
+            "policy-annual"
+          ]
+        }
+      }
+    ]
+  },
+  "unsupported": {
+    "question": "What is the company's paid maternity leave entitlement?",
+    "directly_relevant": [],
+    "unverified_candidates": [
+      "policy-annual",
+      "financial-training",
+      "policy-abroad",
+      "policy-equipment",
+      "policy-training",
+      "policy-hybrid",
+      "contract-insurance",
+      "financial-reserve",
+      "contract-renewal",
+      "contract-dispute"
+    ]
+  }
+}

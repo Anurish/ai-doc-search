@@ -43,12 +43,14 @@ class Settings(BaseSettings):
         validation_alias="QDRANT_ENDPOINT",
     )
     qdrant_api_key: str = Field(validation_alias="QDRANT_API_KEY")
-    chunk_size: int = 1000
-    chunk_overlap: int = 200
+    chunk_size: int = Field(default=1000, gt=0)
+    chunk_overlap: int = Field(default=200, ge=0)
     cors_origins: str = "http://127.0.0.1:3000,http://localhost:3000"
 
     @model_validator(mode="after")
     def validate_production_auth(self):
+        if self.chunk_overlap >= self.chunk_size:
+            raise ValueError("Chunk overlap must be smaller than chunk size")
         if self.environment.lower() == "production":
             if len(self.jwt_secret.encode()) < 32:
                 raise ValueError("Production JWT signing requires at least 32 bytes")

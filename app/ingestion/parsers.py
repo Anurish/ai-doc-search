@@ -1,9 +1,11 @@
+import csv
 from abc import ABC, abstractmethod
-from io import BytesIO
+from io import BytesIO, StringIO
 from pathlib import PurePosixPath
 
 import openpyxl
 from docx import Document as DocxDocument
+from docx.table import Table
 from pptx import Presentation
 from pypdf import PdfReader
 
@@ -45,35 +47,47 @@ class DocxParser(DocumentParser):
         del filename
         document = DocxDocument(BytesIO(content))
         items = []
-        for paragraph in document.paragraphs:
-            text = paragraph.text.strip()
-            if text:
-                items.append(
-                    ParsedItem(
-                        text,
-                        "heading" if paragraph.style.name.startswith("Heading") else "text",
-                        section_name=paragraph.style.name,
-                    )
-                )
-        for table_index, table in enumerate(document.tables):
-            rows = [
-                " | ".join(cell.text.strip().replace("|", "\\|") for cell in row.cells)
-                for row in table.rows
-            ]
-            items.append(
-                ParsedItem(
-                    "\n".join(rows),
-                    "table",
-                    section_name=f"Table {table_index + 1}",
-                )
-            )
+        heading = None
+        paragraphs: list[str] = []
+        for block in document.iter_inner_content():
+            if isinstance(block, Table):
+                if paragraphs:
+                    items.append(ParsedItem("\n\n".join(paragraphs), "text", section_name=heading))
+                    paragraphs.clear()
+                rows = [
+                    " | ".join(cell.text.strip().replace("|", "\\|") for cell in row.cells)
+                    for row in block.rows
+                ]
+                if any(cell.text.strip() for row in block.rows for cell in row.cells):
+                    items.append(ParsedItem("\n".join(rows), "table", section_name=heading))
+                continue
+            text = block.text.strip()
+            if text and block.style.name.startswith(("Heading", "Title")):
+                if paragraphs:
+                    items.append(ParsedItem("\n\n".join(paragraphs), "text", section_name=heading))
+                paragraphs = [text]
+                heading = text[:255]
+            elif text:
+                paragraphs.append(text)
+        if paragraphs:
+            items.append(ParsedItem("\n\n".join(paragraphs), "text", section_name=heading))
         return items
+
+
+class TextParser(DocumentParser):
+    def parse(self, filename: str, content: bytes) -> list[ParsedItem]:
+        del filename
+        return [ParsedItem(content.decode("utf-8-sig"), "text")]
+
 
 
 class CsvParser(DocumentParser):
     def parse(self, filename: str, content: bytes) -> list[ParsedItem]:
         del filename
         text = content.decode("utf-8-sig")
+        rows = list(csv.reader(StringIO(text, newline=""), strict=True))
+        if not any(cell.strip() for row in rows for cell in row):
+            return []
         return [ParsedItem(text, "table")]
 
 
@@ -135,6 +149,8 @@ def get_parser(filename: str) -> DocumentParser:
         return PdfParser()
     if suffix == ".docx":
         return DocxParser()
+    if suffix == ".txt":
+        return TextParser()
     if suffix == ".csv":
         return CsvParser()
     if suffix in {".xlsx", ".xls"}:

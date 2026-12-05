@@ -20,10 +20,10 @@ _loaded_identity = None
 
 
 class LocalEmbeddingProvider:
-    def __init__(self) -> None:
+    def __init__(self, model_name: str | None = None) -> None:
         settings = get_settings()
-        self.enabled = bool(settings.embedding_model)
-        self.name = settings.embedding_model
+        self.enabled = bool(model_name or settings.embedding_model)
+        self.name = model_name or settings.embedding_model
         self.batch_size = settings.embedding_batch_size
         self.cache_dir = settings.embedding_cache_dir
         try:
