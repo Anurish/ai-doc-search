@@ -14,9 +14,8 @@ COPY app /app/app
 COPY alembic /app/alembic
 COPY alembic.ini /app/alembic.ini
 
-ARG AI_EXTRAS=""
 RUN python -m pip install --upgrade pip \
-    && python -m pip install --no-cache-dir --constraint requirements-docker.lock ".${AI_EXTRAS}"
+    && python -m pip install --no-cache-dir --constraint requirements-docker.lock ".[semantic]"
 
 EXPOSE 8000
 

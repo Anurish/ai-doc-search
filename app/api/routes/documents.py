@@ -16,7 +16,6 @@ from starlette.concurrency import run_in_threadpool
 from app.api.dependencies import get_current_user
 from app.api.routes.organizations import require_org_member
 from app.api.schemas import (
-    DenseSearchRequest,
     DocumentChunkResponse,
     DocumentResponse,
     ExtractedSectionResponse,
@@ -38,9 +37,8 @@ from app.models.documents import (
     ProcessingJob,
 )
 from app.models.identity import User, Workspace, WorkspaceMember
-from app.rag.routing import authorize_document_ids
-from app.retrieval.qdrant import delete_document_points
-from app.retrieval.service import search_workspace_chunks
+from app.api.document_access import authorize_document_ids
+from app.indexing.qdrant import delete_document_points
 
 router = APIRouter(tags=["documents"])
 
@@ -445,26 +443,3 @@ async def index_document(
             except (httpx.HTTPError, RuntimeError) as exc:
                 logger.warning("Old vector cleanup deferred (%s)", type(exc).__name__)
     return {"indexed_chunks": count}
-
-
-@router.post(
-    "/organizations/{organization_id}/workspaces/{workspace_id}/search",
-)
-async def search_workspace(
-    organization_id: UUID,
-    workspace_id: UUID,
-    request: DenseSearchRequest,
-    user: User = Depends(get_current_user),
-    session: AsyncSession = Depends(get_db_session),
-) -> list[dict[str, object]]:
-    await require_workspace_access(organization_id, workspace_id, user, session)
-    return await search_workspace_chunks(
-        session,
-        request.query,
-        organization_id,
-        workspace_id,
-        request.limit,
-        request.document_ids,
-        request.page_numbers,
-        owner_id=user.id,
-    )

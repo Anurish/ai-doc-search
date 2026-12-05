@@ -14,7 +14,6 @@ from app.api.routes.organizations import router as organizations_router
 from app.api.routes.workspaces import router as workspaces_router
 from app.api.routes.documents import router as documents_router
 from app.api.routes.conversations import router as conversations_router
-from app.api.routes.intelligence import router as intelligence_router
 from app.api.routes.workflows import router as workflows_router
 from app.core.database import close_database, init_database
 from app.core.middleware import ObservabilityMiddleware
@@ -61,7 +60,6 @@ protected_router.include_router(organizations_router)
 protected_router.include_router(workspaces_router)
 protected_router.include_router(documents_router)
 protected_router.include_router(conversations_router)
-protected_router.include_router(intelligence_router)
 protected_router.include_router(workflows_router)
 protected_router.include_router(platform_router)
 app.include_router(protected_router)

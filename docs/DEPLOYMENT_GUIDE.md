@@ -12,24 +12,20 @@ notepad .env
 docker compose up -d --build --wait
 ```
 
-Replace the placeholders in the editor before starting. Open http://localhost:3000 and create an account and workspace. Basic Search needs no key, model download, GPU or separate Python/Node install.
+Replace the placeholders before starting a fresh stack. Use the existing .env and named volumes when upgrading an existing checkout. Open http://127.0.0.1:3000 and sign in or create an account. Phase 1 keeps existing conversations readable while answer generation is unavailable.
 
-For Semantic Search, set these values in .env and repeat the startup command:
+To enable local BGE indexing, set EMBEDDING_MODEL=BAAI/bge-small-en-v1.5 in .env. The model downloads on first use and is cached in the named model volume. Re-index documents after changing the embedding model.
 
-```dotenv
-AI_EXTRAS=[semantic]
-EMBEDDING_MODEL=BAAI/bge-small-en-v1.5
-```
+## Browser smoke test
 
-The embedding artifact downloads on first use and is cached in a named volume. Re-index previously uploaded documents after changing the settings. For optional cloud research, see the [README provider configuration](../README.md#optional-search-and-provider-configuration) for Groq, Gemini, and provider-specific consent. The app cannot inspect billing status. Use synthetic samples for a public demo.
+Start the Compose stack, then run the following from the frontend directory. Use a disposable test database because registration creates a user.
 
-Run the optional benchmark from the project root after enabling Semantic Search:
+    npm ci
+    npx playwright install chromium
+    npx playwright test
 
-```powershell
-docker compose run --rm --no-deps --volume "${PWD}:/bench:ro" --workdir /bench api python -m scripts.benchmark_rag examples/research-fixtures.json
-```
+Set DOCUMIND_BROWSER_CHANNEL=msedge to use Microsoft Edge if it is already installed. Set DOCUMIND_WEB_URL if the frontend uses a different address.
 
-The benchmark script can also run locally with the semantic dependency installed and `python -m scripts.benchmark_rag examples/research-fixtures.json`.
 
 ## Portfolio and hosted demos
 

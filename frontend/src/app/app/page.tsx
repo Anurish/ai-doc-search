@@ -64,9 +64,11 @@ export default function WorkspacePage() {
   const workflowPath = organizationId && workspaceId
     ? "/organizations/" + organizationId + "/workspaces/" + workspaceId + "/workflows"
     : "";
-  const activeReview = review?.state.input.conversation_id === conversationId ? review : null;
+  const [researchStatus, setResearchStatus] = useState<ResearchStatus>();
+  const cloudAvailable = researchStatus?.cloud_configured === true;
+  const activeReview = cloudAvailable && review?.state.input.conversation_id === conversationId ? review : null;
   useEffect(() => {
-    if (!workflowPath || !conversationId) return;
+    if (!cloudAvailable || !workflowPath || !conversationId) return;
     let active = true;
     api.get<ResearchReview[]>(workflowPath).then((runs) => {
       if (!active) return;
@@ -76,8 +78,7 @@ export default function WorkspacePage() {
       if (pending) setReview((current) => current?.id === pending.id ? current : pending);
     }).catch(() => {});
     return () => { active = false; };
-  }, [workflowPath, conversationId]);
-  const [researchStatus, setResearchStatus] = useState<ResearchStatus>();
+  }, [cloudAvailable, workflowPath, conversationId]);
   const primaryProvider = researchStatus?.cloud_providers?.[0] ?? "gemini";
   const offeredProviders: CloudProvider[] = activeReview?.state.offered_providers ?? ["gemini"];
   const consentPrimary = offeredProviders[0] ?? "gemini";

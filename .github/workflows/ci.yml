@@ -4,7 +4,7 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     env:
-      AI_EXTRAS: '[agent]'
+      COMPOSE_PROJECT_NAME: documind-ci
     steps:
       - uses: actions/checkout@v6
       - run: cp .env.example .env
@@ -14,6 +14,9 @@ jobs:
           sh -c "pip install -q pytest==9.0.3 pytest-asyncio==1.3.0 ruff==0.14.1
           && ruff check --no-cache app tests
           && python -m pytest -p no:cacheprovider -q"
+      - name: Remove test containers and network
+        if: always()
+        run: docker compose down --remove-orphans
   frontend:
     runs-on: ubuntu-latest
     steps:

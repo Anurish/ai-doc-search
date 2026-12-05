@@ -100,13 +100,6 @@ class DocumentChunkResponse(BaseModel):
     embedding_dimensions: int | None
 
 
-class DenseSearchRequest(BaseModel):
-    query: str = Field(min_length=1, max_length=4000)
-    limit: int = Field(default=10, ge=1, le=100)
-    document_ids: list[UUID] = Field(default_factory=list)
-    page_numbers: list[int] = Field(default_factory=list)
-
-
 class ConversationCreate(BaseModel):
     title: str = Field(default="New conversation", min_length=1, max_length=200)
 
@@ -161,33 +154,6 @@ class ChatRequest(BaseModel):
     document_ids: list[UUID] | None = None
 
 
-class ComparisonRequest(BaseModel):
-    document_ids: list[UUID] = Field(min_length=2, max_length=20)
-
-
-class StructuredExtractionRequest(BaseModel):
-    document_ids: list[UUID] = Field(min_length=1, max_length=20)
-    json_schema: dict = Field(alias="schema", min_length=1)
-
-
-class WorkflowStartRequest(BaseModel):
-    kind: str = Field(pattern=r"^(ingestion|qa|comparison|extraction|review|research)$")
-    input: dict = Field(default_factory=dict)
-
-
-class ResearchWorkflowInput(ChatRequest):
-    conversation_id: UUID
-    mode: Literal["auto", "basic", "semantic", "agent"] = "agent"
-
-
-class WorkflowResumeRequest(BaseModel):
-    approved: bool = True
-    allow_cloud: bool = False
-    cloud_providers: list[Literal["gemini", "groq"]] = Field(default_factory=list, max_length=2)
-    question: str | None = Field(default=None, min_length=1, max_length=4000)
-    document_ids: list[UUID] | None = Field(default=None, max_length=100)
-
-
 class WorkflowResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -198,21 +164,3 @@ class WorkflowResponse(BaseModel):
     status: str
     state: dict
     created_at: datetime
-
-
-class ResearchConsentRequired(BaseModel):
-    workflow: WorkflowResponse
-
-
-class EvaluationRequest(BaseModel):
-    expected_chunk_ids: list[UUID] = Field(default_factory=list)
-    retrieved_chunk_ids: list[UUID] = Field(default_factory=list)
-    answer: str = ""
-    evidence: list[str] = Field(default_factory=list)
-
-
-class EvaluationResponse(BaseModel):
-    id: UUID
-    metrics: dict
-
-

@@ -19,14 +19,12 @@ dependencies = [
     "openpyxl==3.1.5",
     "python-pptx==1.0.2",
     "redis==6.4.0",
-    "langgraph==1.2.23",
     "sqlalchemy==2.0.52",
     "uvicorn[standard]==0.41.0",
 ]
 
 [project.optional-dependencies]
 semantic = ["fastembed==0.9.1"]
-agent = ["google-genai==2.34.0"]
 
 [dependency-groups]
 dev = [

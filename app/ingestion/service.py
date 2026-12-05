@@ -20,7 +20,7 @@ from app.models.documents import (
     ExtractedSection,
     ProcessingJob,
 )
-from app.retrieval.qdrant import upsert_points
+from app.indexing.qdrant import upsert_points
 
 logger = logging.getLogger(__name__)
 
