@@ -8,6 +8,8 @@
 - Resolve user, organization, workspace and document authorization in FastAPI and PostgreSQL. Pass scope to tools as trusted runtime context. Apply workspace and authorized document filters to both retrieval channels and verify returned IDs against current permissions before sending evidence to a provider. Require cloud policy approval and explicit consent for the current request and provider. Keep LangSmith opt-in and keep document text, credentials and identifiers out of exported traces by default.
 - Keep prior messages available to the UI. Derive search objectives and authorized evidence from the current turn. Give the model only bounded, authorized context and cite actual retrieved document, page and chunk identities.
 
+- Persist conversation state and graph checkpoints across application restarts. Scope reads and writes to the authenticated user, workspace, and conversation. Recheck current permissions and consent when resuming and keep durable state free of stale objectives or unauthorized evidence.
+
 ## Conventions
 
 - Use typed FastAPI request and response models, async database and network I/O, and typed graph state. Keep endpoint handlers thin. Reuse authentication and workspace access helpers. Keep application authorization out of prompts.
@@ -23,6 +25,18 @@
 - Never stack redundant validation and model review layers. Validate trust boundaries, tool arguments, structured outputs and citation identity where needed.
 - Never claim live reasoning from mocked provider responses or application reliability from unit tests alone.
 - Never copy the retired AI engine back into the active application.
+
+## Mandatory phase verification
+
+1. Test all new functionality. Run regression tests for the functionality delivered by every earlier phase, including working behavior this phase must preserve.
+2. Exercise the running application with browser and integration tests where applicable. Use an isolated test environment for tests that create or mutate records.
+3. Check for broken imports, dependency conflicts, runtime errors, security regressions, and unexpected data changes. Verify that each running container contains the intended source or the build artifacts produced from it.
+4. Investigate and resolve confirmed critical failures before advancing. Stop at the current phase while any critical acceptance requirement remains unmet.
+5. Report actual test evidence, remaining limitations, and blocked checks. Mocked provider tests can verify contracts and error handling. Claims about LLM reasoning require live provider evidence.
+6. Create a recoverable local Git checkpoint after successful verification.
+
+Preserve working functionality throughout development. Keep tests and expected results tied to intended behavior. Never weaken a test or change its expected result merely to make it pass. Never add question-specific fixes or document-specific rules. Hybrid retrieval, durable memory, genuine LLM-directed reasoning, authorization, and privacy are mandatory architecture requirements.
+
 
 ## Official references
 
