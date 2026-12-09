@@ -1,0 +1,19 @@
+services:
+  migrate:
+    image: documind-api:phase4-test
+  api:
+    image: documind-api:phase4-test
+    ports: !override ["127.0.0.1:48000:8000"]
+    environment:
+      CORS_ORIGINS: http://127.0.0.1:43000
+      RESEARCH_SYNTHETIC_TRACES: "false"
+  worker:
+    image: documind-api:phase4-test
+  frontend:
+    image: documind-frontend:phase4-test
+    ports: !override ["127.0.0.1:43000:3000"]
+    build:
+      args:
+        NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:48000
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:48000

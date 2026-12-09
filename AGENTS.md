@@ -32,6 +32,7 @@
 2. Exercise the running application with browser and integration tests where applicable. Use an isolated test environment for tests that create or mutate records.
 3. Check for broken imports, dependency conflicts, runtime errors, security regressions, and unexpected data changes. Verify that each running container contains the intended source or the build artifacts produced from it.
 4. Investigate and resolve confirmed critical failures before advancing. Stop at the current phase while any critical acceptance requirement remains unmet.
+   Controlled exception for Phase 4 from `7870376`: the owner authorized independent implementation and offline verification while external providers block Phase 3 live acceptance. Keep every unresolved Phase 3 check open, including grounded-answer reliability and Groq authentication. Record the development hybrid MRR difference (0.9611 observed, 0.9667 frozen) for separate investigation. This exception leaves independent security and regression gates in force.
 5. Report actual test evidence, remaining limitations, and blocked checks. Mocked provider tests can verify contracts and error handling. Claims about LLM reasoning require live provider evidence.
 6. Create a recoverable local Git checkpoint after successful verification.
 
@@ -46,6 +47,11 @@ Preserve working functionality throughout development. Keep tests and expected r
 - [Qdrant Agent Skills](https://github.com/qdrant/skills)
 - [Qdrant hybrid search skill](https://github.com/qdrant/skills/blob/main/skills/qdrant-search-quality/search-strategies/hybrid-search/SKILL.md)
 - [Qdrant multitenancy skill](https://github.com/qdrant/skills/blob/main/skills/qdrant-multitenancy/SKILL.md)
+
+## Phase 4 memory decisions
+
+- Bind recovery to the same authorized conversation, request ID, provider and selected documents. Reconfirm consent and authorization before any retry. Restart interrupted research with a clean working state, and return an already committed answer for an identical approved retry.
+- Use bounded historical questions and outcome labels for context. Never use earlier answers, excerpts, calculations or hypothetical inputs as current evidence. Keep the optional PostgreSQL semantic Store off by default.
 
 ## Phase 3 implementation decisions
 

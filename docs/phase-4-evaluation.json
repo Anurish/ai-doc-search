@@ -1,0 +1,128 @@
+{
+  "baseline": "7870376",
+  "scope": "Isolated documind-phase4 Compose project and a disposable pgvector instance",
+  "software": {
+    "backend": {
+      "status": "PASS",
+      "pytest_passed": 25,
+      "ruff": "PASS",
+      "evidence": [
+        "bounded Unicode history",
+        "relevant episodes",
+        "different document selections",
+        "same-ID idempotency and conflicting payload rejection",
+        "fresh consent following simulated interruption",
+        "concurrent conversations",
+        "cross-user denial",
+        "memory deletion retains visible history"
+      ]
+    },
+    "frontend": {
+      "production_build": "PASS",
+      "lint": "PASS",
+      "typescript": "PASS",
+      "build_id": "ht6BbIvpCIhLNL9GwNECq"
+    },
+    "runtime": {
+      "status": "PASS",
+      "migration": "b4d8e3a91c76",
+      "api_pip_check": "PASS",
+      "worker_pip_check": "PASS",
+      "api_worker_source_hashes_match": true
+    },
+    "restart": {
+      "status": "PASS",
+      "evidence": "Restarted the isolated API. A replay without fresh consent returned HTTP 403. A freshly approved identical request returned the same assistant ID and the same two stored messages."
+    },
+    "checkpoint_privacy": {
+      "status": "PASS",
+      "observed_rows": 105,
+      "observed_channels": [
+        "provider_calls",
+        "status",
+        "tokens",
+        "tool_calls"
+      ]
+    },
+    "semantic_memory": {
+      "status": "PASS",
+      "enabled_by_default": false,
+      "evidence": [
+        "LangGraph PostgreSQL Store with pgvector and local BGE",
+        "persisted similarity search after reopening the store",
+        "exact document scope and owner isolation",
+        "semantic recall beyond the recent window",
+        "cutoff enforcement and deletion"
+      ]
+    },
+    "playwright": {
+      "status": "PASS",
+      "browser": "Microsoft Edge",
+      "passed": 4,
+      "workers": 1,
+      "prior_run": "Two UI timeouts while backend verification was active; all four passed on the idle-stack rerun.",
+      "workflows": [
+        "Phase 1 authentication and navigation",
+        "Phase 2 ingestion, preview and scoped search",
+        "Phase 3 provider consent and grounded-source UI",
+        "Phase 4 retry consent, stable request identity and transcript retention after deleting memory"
+      ]
+    }
+  },
+  "frozen_retrieval": {
+    "status": "OPEN_RANKING_DELTA",
+    "development_queries": 30,
+    "held_out_queries": 20,
+    "development": {
+      "hybrid_recall_at_1": 0.9333,
+      "hybrid_recall_at_5": 1,
+      "hybrid_recall_at_10": 1,
+      "hybrid_mrr": 0.9611,
+      "frozen_hybrid_mrr": 0.9667
+    },
+    "held_out": {
+      "hybrid_recall_at_1": 0.85,
+      "hybrid_recall_at_5": 1,
+      "hybrid_recall_at_10": 1,
+      "hybrid_mrr": 0.9125
+    }
+  },
+  "live": {
+    "gemini": {
+      "status": "PARTIAL_COVERAGE",
+      "cases": [
+        {
+          "id": "hypothetical-capacity",
+          "status": "BLOCKED",
+          "provider_calls": 2,
+          "evidence": "Timed out after retrieving the synthetic tank source."
+        },
+        {
+          "id": "changed-actual-use-and-compound-objectives",
+          "status": "PASS",
+          "provider_calls": 3,
+          "evidence": "Used the new actual usage of 35 liters out of 100. Calculated 65 liters of unused capacity and cited the eight-year log retention requirement."
+        },
+        {
+          "id": "topic-switch-to-training",
+          "status": "PASS",
+          "provider_calls": 6,
+          "evidence": "Stated that the selected tank document does not establish personnel training requirements."
+        }
+      ]
+    },
+    "groq": {
+      "status": "BLOCKED",
+      "evidence": "Configured provider returned an authentication failure on an authorized synthetic request."
+    }
+  },
+  "phase_3_acceptance": {
+    "status": "OPEN",
+    "remaining": [
+      "Independent grounded-answer reliability",
+      "Groq live reasoning",
+      "External provider limits and timeouts",
+      "Frozen development hybrid ranking discrepancy"
+    ]
+  }
+}

@@ -437,6 +437,8 @@ export default function WorkspacePage() {
     }
   }
 
+  const retrySubmission = useRef<{ fingerprint: string; id: string } | null>(null);
+
   async function sendQuestion(event: FormEvent) {
     event.preventDefault();
     if (submissionInProgress.current || loadingMessages || !userId || !organizationId || !workspaceId || !conversationId || !question.trim()) return;
@@ -449,6 +451,9 @@ export default function WorkspacePage() {
     setCloudConsent(false);
     setQuestion("");
     const submittedConversation = conversationId;
+    const fingerprint = JSON.stringify([conversationId, sentQuestion, researchMode, primaryProvider, [...searchScope].sort()]);
+    const submissionId = retrySubmission.current?.fingerprint === fingerprint
+      ? retrySubmission.current.id : crypto.randomUUID();
     submissionInProgress.current = true;
     setPendingQuestion(sentQuestion);
     setSending(true);
@@ -458,6 +463,7 @@ export default function WorkspacePage() {
         `/organizations/${organizationId}/workspaces/${workspaceId}/conversations/${conversationId}/chat`,
         {
           question: sentQuestion,
+          request_id: submissionId,
           mode: researchMode,
           allow_cloud: allowCloud,
           cloud_providers: allowCloud ? [primaryProvider] : [],
@@ -465,8 +471,9 @@ export default function WorkspacePage() {
           document_ids: searchScope,
         },
       );
+      retrySubmission.current = null;
       if (conversationIdRef.current !== submittedConversation) return;
-      setMessages((items) => [
+      setMessages((items) => items.some((item) => item.id === answer.id || item.position === answer.position) ? items : [
         ...items,
         {
           id: crypto.randomUUID(),
@@ -488,6 +495,7 @@ export default function WorkspacePage() {
       }
     } catch (caught) {
       if (conversationIdRef.current !== submittedConversation) return;
+      retrySubmission.current = { fingerprint, id: submissionId };
       setQuestion(sentQuestion);
       setError(caught instanceof Error ? caught.message : "Unable to get answer");
     } finally {
@@ -757,7 +765,7 @@ export default function WorkspacePage() {
                   </label>
                   <label><input type="checkbox" checked={cloudConsent} disabled={sending}
                     onChange={(event) => setCloudConsent(event.target.checked)} />
-                    Allow {providerName(primaryProvider)} to receive this question and selected excerpts for this request.
+                    Allow {providerName(primaryProvider)} to receive this question, relevant earlier questions from this selection, and selected excerpts for this request.
                   </label>
                   </>
                 )}

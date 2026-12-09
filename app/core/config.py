@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://127.0.0.1:3000,http://localhost:3000"
 
     research_cloud_enabled: bool = False
+    research_semantic_memory_enabled: bool = False
     groq_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
     groq_model: str = "openai/gpt-oss-20b"

@@ -145,6 +145,7 @@ class MessageResponse(BaseModel):
 
 
 class ChatRequest(BaseModel):
+    request_id: UUID | None = None
     mode: Literal["auto", "basic", "semantic", "agent"] = "basic"
     allow_cloud: bool = False
     offer_cloud_consent: bool = False

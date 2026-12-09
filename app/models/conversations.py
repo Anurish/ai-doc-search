@@ -31,6 +31,20 @@ class Conversation(Base, TimestampMixin):
         nullable=False,
     )
     title: Mapped[str] = mapped_column(String(200), nullable=False)
+    memory_after: Mapped[int | None] = mapped_column(Integer)
+
+
+class ResearchConsent(Base, TimestampMixin):
+    __tablename__ = "research_consents"
+
+    conversation_id: Mapped[UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), primary_key=True,
+    )
+    request_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    submission_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    provider: Mapped[str] = mapped_column(String(16), nullable=False)
+    document_ids: Mapped[list[UUID]] = mapped_column(ARRAY(Uuid(as_uuid=True)), nullable=False)
+    message_id: Mapped[UUID | None] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"))
 
 
 class Message(Base, TimestampMixin):
@@ -45,6 +59,7 @@ class Message(Base, TimestampMixin):
     content: Mapped[str] = mapped_column(String, nullable=False)
     position: Mapped[int] = mapped_column(Integer, nullable=False)
     document_ids: Mapped[list[UUID] | None] = mapped_column(ARRAY(Uuid(as_uuid=True)))
+    research_outcome: Mapped[str | None] = mapped_column(String(48))
 
     citations: Mapped[list["Citation"]] = relationship(
         back_populates="message",

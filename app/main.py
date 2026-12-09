@@ -20,6 +20,7 @@ from app.core.database import close_database, init_database
 from app.core.middleware import ObservabilityMiddleware
 from app.core.config import get_settings
 from app.research.checkpoints import initialize_research_checkpoints
+from app.research.memory import initialize_semantic_memory
 from app.api.routes.platform import router as platform_router
 
 
@@ -29,6 +30,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         if get_settings().research_cloud_enabled:
             await initialize_research_checkpoints(get_settings())
+        if get_settings().research_semantic_memory_enabled:
+            await initialize_semantic_memory(get_settings())
         yield
     finally:
         await close_database()

@@ -1,4 +1,6 @@
+import json
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -13,11 +15,12 @@ from app.api.routes.retrieval import Scope, Search, Source, scoped_documents, se
 from app.core.config import get_settings
 from app.core.database import get_db_session
 from app.embeddings.providers import LocalEmbeddingProvider
-from app.models.conversations import Citation, Conversation, Message
+from app.models.conversations import Citation, Conversation, Message, ResearchConsent
 from app.models.identity import User
 from app.models.platform import AuditLog
 from app.research.checkpoints import research_checkpointer
 from app.research.graph import grounded_claims, run_research
+from app.research.memory import conversation_context, forget_semantic_memory
 from app.research.providers import configured_providers, provider_model
 from app.research.tools import build_tools
 
@@ -97,7 +100,9 @@ async def require_conversation(
         Conversation.workspace_id == workspace_id,
         Conversation.owner_id == user.id,
     )
-    conversation = await session.scalar(query.with_for_update() if lock else query)
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    conversation = await session.scalar(query)
     if conversation is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
     return conversation
@@ -141,13 +146,36 @@ async def list_messages(
     for message in history:
         metadata = by_message.get(str(message.id))
         if metadata:
-            message.research_mode = metadata.get("mode")
-            message.cloud_provider = metadata.get("cloud_provider")
-            message.research_notice = metadata.get("notice")
-            message.research_steps = metadata.get("steps", [])
-            message.cloud_requests = metadata.get("cloud_requests") if message.cloud_provider else None
-            message.execution_details = metadata.get("execution_details", [])
+            attach_metadata(message, metadata)
     return history
+
+
+def attach_metadata(message: Message, metadata: dict) -> None:
+    message.research_mode = metadata.get("mode")
+    message.cloud_provider = metadata.get("cloud_provider")
+    message.research_notice = metadata.get("notice")
+    message.research_steps = metadata.get("steps", [])
+    message.cloud_requests = metadata.get("cloud_requests") if message.cloud_provider else None
+    message.execution_details = metadata.get("execution_details", [])
+
+
+@router.delete(
+    "/organizations/{organization_id}/workspaces/{workspace_id}/conversations/{conversation_id}/memory",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def forget_memory(
+    organization_id: UUID, workspace_id: UUID, conversation_id: UUID,
+    user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db_session),
+) -> None:
+    await require_workspace_access(organization_id, workspace_id, user, session)
+    conversation = await require_conversation(
+        organization_id, workspace_id, conversation_id, user, session, lock=True,
+    )
+    conversation.memory_after = await session.scalar(
+        select(func.max(Message.position)).where(Message.conversation_id == conversation_id),
+    )
+    await forget_semantic_memory(session, conversation, get_settings())
+    await session.commit()
 
 
 @router.post(
@@ -164,7 +192,7 @@ async def chat(
     session: AsyncSession = Depends(get_db_session),
 ) -> Message:
     await require_workspace_access(organization_id, workspace_id, user, session)
-    await require_conversation(organization_id, workspace_id, conversation_id, user, session)
+    conversation = await require_conversation(organization_id, workspace_id, conversation_id, user, session)
     question = request.question.strip()
     if not question:
         raise HTTPException(status_code=422, detail="Enter a question")
@@ -176,6 +204,7 @@ async def chat(
     details = []
     calls = 0
     correlation_id = str(uuid4())
+    consent = None
 
     async def authorize():
         documents = await scoped_documents(scope, organization_id, workspace_id, user, session)
@@ -191,6 +220,41 @@ async def chat(
         if provider not in configured_providers(settings):
             raise HTTPException(status_code=503, detail="The selected provider is unavailable")
         await authorize()
+        request_id = request.request_id or uuid4()
+        document_ids = sorted(set(scope.document_ids))
+        submission_hash = sha256(json.dumps(
+            [question, provider, list(map(str, document_ids))], ensure_ascii=False,
+        ).encode()).hexdigest()
+        conversation = await require_conversation(
+            organization_id, workspace_id, conversation_id, user, session, lock=True,
+        )
+        consent = await session.get(ResearchConsent, (conversation.id, request_id))
+        if consent is None:
+            session.add(ResearchConsent(
+                conversation_id=conversation.id, request_id=request_id, provider=provider,
+                document_ids=document_ids, submission_hash=submission_hash,
+            ))
+            await session.commit()
+            conversation = await require_conversation(
+                organization_id, workspace_id, conversation_id, user, session, lock=True,
+            )
+            consent = await session.get(ResearchConsent, (conversation.id, request_id), populate_existing=True)
+        if consent.submission_hash != submission_hash:
+            raise HTTPException(status_code=409, detail="The request ID belongs to a different submission")
+        await authorize()
+        if consent.message_id:
+            message = await session.scalar(select(Message).options(selectinload(Message.citations)).where(
+                Message.id == consent.message_id, Message.conversation_id == conversation.id,
+            ))
+            audit = await session.scalar(select(AuditLog.details).where(
+                AuditLog.organization_id == organization_id, AuditLog.workspace_id == workspace_id,
+                AuditLog.user_id == user.id, AuditLog.resource_id == str(conversation_id),
+                AuditLog.action == "chat.answer", AuditLog.details["message_id"].as_string() == str(message.id),
+            ))
+            if audit:
+                attach_metadata(message, audit)
+            return message
+        history = await conversation_context(session, conversation, document_ids, question, settings)
         tools = build_tools(organization_id, workspace_id, user, session, scope.document_ids)
         model_name = settings.groq_model if provider == "groq" else settings.gemini_model
         thread_id = f"{user.id}:{workspace_id}:{conversation_id}:{correlation_id}"
@@ -204,6 +268,7 @@ async def chat(
                 question, model, tools, authorize, settings,
                 json_actions=provider in settings.research_json_providers.split(","),
                 checkpointer=checkpointer, thread_id=thread_id, final_model=final_model,
+                history=history,
             )
         await authorize()
         answer = result["answer"]
@@ -280,6 +345,7 @@ async def chat(
     user_message = Message(
         conversation_id=conversation_id, role="user", content=question, position=position,
         document_ids=scope.document_ids, citations=[],
+        research_outcome=completion if provider else None,
     )
     cited_at = datetime.now(UTC)
     message = Message(
@@ -293,7 +359,11 @@ async def chat(
             for index, source in enumerate(sources)
         ],
     )
-    session.add_all([user_message, message, AuditLog(
+    session.add_all([user_message, message])
+    if consent is not None:
+        await session.flush()
+        consent.message_id = message.id
+    session.add(AuditLog(
         organization_id=organization_id, workspace_id=workspace_id, user_id=user.id,
         action="chat.answer", resource_type="conversation", resource_id=str(conversation_id),
         details={
@@ -303,7 +373,7 @@ async def chat(
             "sources": [str(item.source_id) for item in sources],
             "notice": notice, "execution_details": details, "completion": completion,
         },
-    )])
+    ))
     await session.commit()
     message.research_mode = mode
     message.cloud_provider = provider

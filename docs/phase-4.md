@@ -1,0 +1,27 @@
+# Phase 4 conversation memory
+
+Phase 4 was developed from recovery checkpoint `7870376` under the owner-approved exception in [AGENTS.md](../AGENTS.md). The exception allows independent implementation and verification while external providers block Phase 3 acceptance. The [Phase 3 report](phase-3.md) and [live evaluation](phase-3-evaluation.json) remain open records. The frozen hybrid benchmark again measured development MRR of 0.9611 versus 0.9667 in the frozen report. BGE, BM25 and Qdrant RRF were kept intact. The difference remains open.
+
+## Memory and recovery
+
+- The existing LangGraph remains the single research agent. The graph starts each attempt with the current objective, a clean tool journal, current evidence and calculator provenance. Its PostgreSQL checkpointer retains progress and usage counters. Working objectives, excerpts, tool queries and calculated values stay in the running attempt.
+- Short-term memory reads recent questions in the authenticated conversation and exact current document selection. Episodic memory retrieves relevant older questions and outcome labels from the same selection. Historical questions are clipped and trimmed with LangChain message utilities and a conservative UTF-8 token estimate. The model receives a bounded extractive summary in addition to the current question. There is no separate summarization or routing model call. Assistant answers and historical excerpts are excluded from research context.
+- The optional LangGraph PostgreSQL Store uses local BGE embeddings to retrieve similar earlier questions within the conversation. It is off by default. Enable `RESEARCH_SEMANTIC_MEMORY_ENABLED=true` only with a pgvector-capable PostgreSQL installation and the configured local embedding model. The default Compose PostgreSQL image does not include pgvector. Store results must still match current PostgreSQL message rows, the memory cutoff, and exact document scope.
+- Approval is recorded in PostgreSQL before provider execution. It binds an idempotency key to the owned conversation, selected provider, normalized document selection and question digest. Retries require fresh explicit consent and current authorization. An identical committed retry returns the saved answer, and a changed payload with the same ID returns HTTP 409. An interrupted attempt starts again with fresh consent and working memory. Mid-node provider calls are not resumed or guaranteed exactly once after a crash. The browser keeps its retry key while the chat page is open. API callers can retain the request ID across restarts.
+- The authorized `DELETE .../conversations/{conversation_id}/memory` endpoint deletes the semantic cache for that conversation and advances its recall cutoff. Earlier messages stay visible in conversation history. Conversation rows serialize updates within a chat while distinct chats can execute concurrently.
+
+[LangGraph memory](https://docs.langchain.com/oss/python/langgraph/add-memory) and [LangGraph interrupts and application-managed approval](https://docs.langchain.com/oss/python/langgraph/interrupts)
+
+## Verification
+
+The final isolated backend run passed 25 tests and Ruff. The production frontend build, TypeScript checks, and dependency checks passed. The running API and worker hashes matched the graph, memory and conversation source. Alembic reported `b4d8e3a91c76` at head.
+
+The isolated API restart preserved request identity and returned the saved answer only after fresh consent. PostgreSQL contained 105 checkpoint rows at inspection, with `status`, `provider_calls`, `tool_calls` and `tokens` as the only stored channels. The optional Store probe verified similarity search after reopening the Store, exact document and owner scope, recall beyond the recent history window, cutoff enforcement, and deletion with local BGE on a disposable pgvector database.
+
+The final serial Edge Playwright run passed all four Phase 1-4 workflows. A run alongside backend verification timed out in Phase 1 and Phase 4 UI steps. Both passed when rerun on the idle stack. The [machine-readable evaluation](phase-4-evaluation.json) records the browser, frozen retrieval and provider results. Offline replay exercises the application and graph against PostgreSQL with synthetic inputs. Live model results are recorded separately.
+
+Gemini timed out on the hypothetical starting turn after retrieving the synthetic tank document. It then answered both objectives in the changed-input follow-up, calculating 65 liters of unused capacity at 35 liters of actual use and citing the eight-year retention rule. On a topic switch it identified that the selected document did not establish personnel training requirements. These individual results leave the broad Phase 3 grounded-answer gate open. Groq authentication and live reasoning remain blocked.
+
+## Run the isolated environment
+
+Use a fresh test signing key and enable cloud research only for authorized synthetic checks. Start Compose with project `documind-phase4` and the overlays `compose.yaml`, `compose.phase2-test.yaml`, `compose.phase3-test.yaml`, and `compose.phase4-test.yaml` in that order. The API listens on port 48000 and the browser on port 43000. The SQL migration is `b4d8e3a91c76`. The backend test process must use the same isolated signing key as the API. Run Playwright with `DOCUMIND_WEB_URL=http://127.0.0.1:43000`; select `DOCUMIND_BROWSER_CHANNEL=msedge` on this Windows host.
