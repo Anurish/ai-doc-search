@@ -32,7 +32,7 @@
 2. Exercise the running application with browser and integration tests where applicable. Use an isolated test environment for tests that create or mutate records.
 3. Check for broken imports, dependency conflicts, runtime errors, security regressions, and unexpected data changes. Verify that each running container contains the intended source or the build artifacts produced from it.
 4. Investigate and resolve confirmed critical failures before advancing. Stop at the current phase while any critical acceptance requirement remains unmet.
-   Controlled exception from `7870376`, continued for Phase 5 from `e18ce13`: the owner authorized independent implementation and offline verification while external providers block live acceptance. Keep every unresolved Phase 3–5 check open, including grounded-answer reliability and Groq authentication. This exception leaves independent security and regression gates in force.
+   Controlled exception from `7870376`, continued for Phase 6 from `abd12cf`: the owner authorized independent implementation and offline verification while external providers block live acceptance. Keep every unresolved Phase 3–6 check open, including grounded-answer reliability and Groq authentication. This exception leaves independent security and regression gates in force.
 5. Report actual test evidence, remaining limitations, and blocked checks. Mocked provider tests can verify contracts and error handling. Claims about LLM reasoning require live provider evidence.
 6. Create a recoverable local Git checkpoint after successful verification.
 
@@ -59,6 +59,12 @@ Preserve working functionality throughout development. Keep tests and expected r
 - Reject claims with invalid references before semantic review. The review can accept individual claims and limitations and cannot introduce prose or citations. Emit verified citation numbers from the backend and confirm their chunk, document, page, section and excerpt against current scoped PostgreSQL rows before storing or returning a committed retry.
 - Preserve exact current user excerpts for calculator operands and follow calculation references to original sources. Keep all review drafts, verdicts, retrieved excerpts and operand records outside durable graph checkpoints. Keep historical questions as reference-resolution context only.
 - Keep the frozen retrieval evaluator and rankings independent from agent changes. The development hybrid MRR difference reproduced at 0.9611 versus 0.9667. The recently recruited staff question moved from rank 2 to 3. Keep the cause of the tie or ordering difference open pending evidence.
+
+## Phase 6 security and reliability decisions
+
+- Keep pending cloud approval in PostgreSQL at the authenticated application boundary. Bind a single-use, expiring challenge to the owned conversation, request, question, selected provider, document set and disclosed data categories. Consume it before external calls. Require fresh approval for interrupted and committed retries and preserve the committed response identity.
+- Recheck authorization before provider attempts and scope every retrieval operation through FastAPI and PostgreSQL. Keep prior questions out of cloud context when their category is excluded. Discard unavailable evidence from visible assistant history and clear conversation-owned checkpoints and semantic memory on authorized deletion.
+- Use a bounded same-provider retry for short rate-limit or service-unavailable responses when time and call budgets permit. Keep time for synthesis and verification after a corrective lookup fails. Report the provider outcome without logging raw errors or protected payloads. Keep outstanding Phase 3–5 live evaluations and the hybrid ranking difference open under the controlled exception.
 
 ## Phase 3 implementation decisions
 

@@ -459,18 +459,22 @@ export default function WorkspacePage() {
     setSending(true);
     setError("");
     try {
-      const answer = await api.post<ChatMessage>(
-        `/organizations/${organizationId}/workspaces/${workspaceId}/conversations/${conversationId}/chat`,
-        {
-          question: sentQuestion,
-          request_id: submissionId,
-          mode: researchMode,
-          allow_cloud: allowCloud,
-          cloud_providers: allowCloud ? [primaryProvider] : [],
-          limit: 5,
-          document_ids: searchScope,
-        },
-      );
+      const base = `/organizations/${organizationId}/workspaces/${workspaceId}/conversations/${conversationId}`;
+      const payload = {
+        question: sentQuestion,
+        request_id: submissionId,
+        mode: researchMode,
+        cloud_providers: allowCloud ? [primaryProvider] : [],
+        limit: 5,
+        document_ids: searchScope,
+        cloud_data_categories: allowCloud ? ["question", "document_evidence", "earlier_questions"] : undefined,
+      };
+      const approval = allowCloud
+        ? await api.post<{ approval_id: string }>(base + "/research-approval", payload)
+        : undefined;
+      const answer = await api.post<ChatMessage>(base + "/chat", {
+        ...payload, allow_cloud: allowCloud, approval_id: approval?.approval_id,
+      });
       retrySubmission.current = null;
       if (conversationIdRef.current !== submittedConversation) return;
       setMessages((items) => items.some((item) => item.id === answer.id || item.position === answer.position) ? items : [

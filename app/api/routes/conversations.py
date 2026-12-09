@@ -1,16 +1,16 @@
-import json
 from datetime import UTC, datetime, timedelta
-from hashlib import sha256
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.dependencies import get_current_user
 from app.api.routes.documents import require_workspace_access
-from app.api.schemas import ChatRequest, ConversationCreate, ConversationResponse, MessageResponse
+from app.api.schemas import (
+    ChatRequest, ConversationCreate, ConversationResponse, MessageResponse, ResearchApprovalResponse,
+)
 from app.api.routes.retrieval import (
     Scope, Search, Source, scoped_documents, search_documents, validate_citation_sources,
 )
@@ -18,15 +18,21 @@ from app.core.config import get_settings
 from app.core.database import get_db_session
 from app.embeddings.providers import LocalEmbeddingProvider
 from app.models.conversations import Citation, Conversation, Message, ResearchConsent
+from app.models.documents import Document, DocumentStatus
 from app.models.identity import User
 from app.models.platform import AuditLog
+from app.research.approval import (
+    consume_approval, issue_approval, limit_research_requests, submission, verify_submission,
+)
 from app.research.checkpoints import research_checkpointer
 from app.research.graph import calculation_sources, run_research
 from app.research.memory import conversation_context, forget_semantic_memory
+from app.research.provider_policy import PrivateProviderPayload, protect_provider_payload
 from app.research.providers import configured_providers, provider_model
 from app.research.tools import build_tools
 
 router = APIRouter(tags=["conversations"])
+CONVERSATION_PATH = "/organizations/{organization_id}/workspaces/{workspace_id}/conversations/{conversation_id}"
 
 
 @router.get("/research/status")
@@ -145,8 +151,25 @@ async def list_messages(
         AuditLog.action == "chat.answer",
     ))
     by_message = {entry.get("message_id"): entry for entry in audits}
+    scoped_ids = {item for message in history for item in (message.document_ids or [])}
+    available_ids = set(await session.scalars(select(Document.id).where(
+        Document.id.in_(scoped_ids), Document.organization_id == organization_id,
+        Document.workspace_id == workspace_id, Document.uploader_id == user.id,
+        Document.status == DocumentStatus.COMPLETED.value,
+    ))) if scoped_ids else set()
     for message in history:
         metadata = by_message.get(str(message.id))
+        missing_citations = metadata and metadata.get("sources") is not None and (
+            metadata["sources"] != [str(item.chunk_id) for item in message.citations]
+        )
+        if message.role == "assistant" and (
+            set(message.document_ids or []) - available_ids or missing_citations
+        ):
+            # Keep the conversation timeline while withholding withdrawn evidence and derived text.
+            session.expunge(message)
+            message.content = "This answer used evidence that is no longer available."
+            message.citations = []
+            continue
         if metadata:
             attach_metadata(message, metadata)
     return history
@@ -159,6 +182,95 @@ def attach_metadata(message: Message, metadata: dict) -> None:
     message.research_steps = metadata.get("steps", [])
     message.cloud_requests = metadata.get("cloud_requests") if message.cloud_provider else None
     message.execution_details = metadata.get("execution_details", [])
+    message.research_result = research_result(metadata.get("completion")) if message.cloud_provider else None
+
+
+def research_result(completion):
+    if completion in ("complete", "partial"):
+        return completion
+    if completion in ("provider_authentication_failed", "provider_access_denied", "model_unavailable",
+                      "rate_limited", "provider_unavailable"):
+        return "provider_blocked"
+    return "failed"
+
+
+def verify_cloud_question(question: str) -> None:
+    try:
+        protect_provider_payload(get_settings(), [question])
+    except PrivateProviderPayload as exc:
+        raise HTTPException(422, "Credential-bearing content was withheld") from exc
+
+
+@router.post(CONVERSATION_PATH + "/research-approval", response_model=ResearchApprovalResponse)
+async def prepare_research(
+    organization_id: UUID, workspace_id: UUID, conversation_id: UUID, request: ChatRequest,
+    user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db_session),
+) -> ResearchApprovalResponse:
+    if request.mode != "agent" or request.request_id is None or request.approval_id is not None:
+        raise HTTPException(422, "A research request ID is required to prepare approval")
+    provider, document_ids, categories, digest = submission(request)
+    verify_cloud_question(request.question)
+    if provider not in configured_providers(get_settings()):
+        raise HTTPException(503, "The selected provider is unavailable")
+    await limit_research_requests(user.id)
+    documents = await scoped_documents(Scope(document_ids=document_ids), organization_id,
+                                       workspace_id, user, session)
+    if set(documents) != set(document_ids):
+        raise HTTPException(403, "Selected document scope changed")
+    conversation = await require_conversation(
+        organization_id, workspace_id, conversation_id, user, session, lock=True,
+    )
+    consent = await session.get(ResearchConsent, (conversation.id, request.request_id))
+    if consent is None:
+        consent = ResearchConsent(conversation_id=conversation.id, request_id=request.request_id,
+                                  provider=provider, document_ids=document_ids, submission_hash=digest)
+        session.add(consent)
+    verify_submission(consent, digest)
+    issue_approval(consent)
+    await session.commit()
+    return ResearchApprovalResponse(
+        approval_id=consent.approval_id, expires_at=consent.approval_expires_at, provider=provider,
+        document_ids=document_ids, data_categories=sorted(categories),
+    )
+
+
+@router.delete(CONVERSATION_PATH + "/research-approval/{request_id}", status_code=204)
+async def decline_research(
+    organization_id: UUID, workspace_id: UUID, conversation_id: UUID, request_id: UUID,
+    user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db_session),
+) -> None:
+    await require_workspace_access(organization_id, workspace_id, user, session)
+    conversation = await require_conversation(
+        organization_id, workspace_id, conversation_id, user, session, lock=True,
+    )
+    consent = await session.get(ResearchConsent, (conversation.id, request_id))
+    if consent is not None and consent.approval_id is not None:
+        consent.approval_expires_at = None
+        await session.commit()
+
+
+@router.delete(CONVERSATION_PATH, status_code=204)
+async def delete_conversation(
+    organization_id: UUID, workspace_id: UUID, conversation_id: UUID,
+    user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db_session),
+) -> None:
+    await require_workspace_access(organization_id, workspace_id, user, session)
+    conversation = await require_conversation(
+        organization_id, workspace_id, conversation_id, user, session, lock=True,
+    )
+    await forget_semantic_memory(session, conversation, get_settings())
+    prefix = f"{user.id}:{workspace_id}:{conversation_id}:"
+    for table in ("checkpoint_writes", "checkpoint_blobs", "checkpoints"):
+        if await session.scalar(text("SELECT to_regclass(:name) IS NOT NULL"), {"name": table}):
+            await session.execute(text(f"DELETE FROM {table} WHERE starts_with(thread_id, :prefix)"),
+                                  {"prefix": prefix})
+    await session.execute(delete(AuditLog).where(
+        AuditLog.organization_id == organization_id, AuditLog.workspace_id == workspace_id,
+        AuditLog.user_id == user.id, AuditLog.resource_type == "conversation",
+        AuditLog.resource_id == str(conversation_id),
+    ))
+    await session.delete(conversation)
+    await session.commit()
 
 
 @router.delete(
@@ -217,22 +329,24 @@ async def chat(
         return documents
 
     if request.mode == "agent":
-        if not request.allow_cloud or len(request.cloud_providers) != 1:
+        if not request.allow_cloud:
             raise HTTPException(status_code=403, detail="Approve one provider for this request")
-        provider = request.cloud_providers[0]
+        if request.cloud_data_categories is not None and request.approval_id is None:
+            raise HTTPException(403, "Prepare an approval for these data categories")
+        verify_cloud_question(question)
+        provider, document_ids, categories, submission_hash = submission(request)
         if provider not in configured_providers(settings):
             raise HTTPException(status_code=503, detail="The selected provider is unavailable")
+        await limit_research_requests(user.id)
         await authorize()
         request_id = request.request_id or uuid4()
-        document_ids = sorted(set(scope.document_ids))
-        submission_hash = sha256(json.dumps(
-            [question, provider, list(map(str, document_ids))], ensure_ascii=False,
-        ).encode()).hexdigest()
         conversation = await require_conversation(
             organization_id, workspace_id, conversation_id, user, session, lock=True,
         )
         consent = await session.get(ResearchConsent, (conversation.id, request_id))
         if consent is None:
+            if request.approval_id is not None:
+                raise HTTPException(403, "Approval does not match this request")
             session.add(ResearchConsent(
                 conversation_id=conversation.id, request_id=request_id, provider=provider,
                 document_ids=document_ids, submission_hash=submission_hash,
@@ -242,8 +356,8 @@ async def chat(
                 organization_id, workspace_id, conversation_id, user, session, lock=True,
             )
             consent = await session.get(ResearchConsent, (conversation.id, request_id), populate_existing=True)
-        if consent.submission_hash != submission_hash:
-            raise HTTPException(status_code=409, detail="The request ID belongs to a different submission")
+        verify_submission(consent, submission_hash)
+        consume_approval(consent, request)
         documents = await authorize()
         if consent.message_id:
             message = await session.scalar(select(Message).options(selectinload(Message.citations)).where(
@@ -264,8 +378,21 @@ async def chat(
                 if audit.get("sources", []) != [str(item.chunk_id) for item in message.citations]:
                     raise HTTPException(status_code=409, detail="Cited evidence changed; submit a new request")
                 attach_metadata(message, audit)
+            if request.approval_id is not None:
+                await session.commit()
             return message
-        history = await conversation_context(session, conversation, document_ids, question, settings)
+        if request.approval_id is not None:
+            # Consume before any external side effect, including across an application crash.
+            await session.commit()
+            conversation = await require_conversation(
+                organization_id, workspace_id, conversation_id, user, session, lock=True,
+            )
+            consent = await session.get(ResearchConsent, (conversation.id, request_id), populate_existing=True)
+            if consent.approval_id != request.approval_id or consent.message_id is not None:
+                raise HTTPException(409, "A newer approval or result exists for this request")
+            await authorize()
+        history = (await conversation_context(session, conversation, document_ids, question, settings)
+                   if "earlier_questions" in categories else ())
         tools = build_tools(organization_id, workspace_id, user, session, scope.document_ids)
         model_name = settings.groq_model if provider == "groq" else settings.gemini_model
         thread_id = f"{user.id}:{workspace_id}:{conversation_id}:{correlation_id}"
@@ -373,6 +500,7 @@ async def chat(
         details={
             "message_id": str(message.id), "correlation_id": correlation_id, "mode": mode,
             "cloud_provider": provider, "model": model_name, "cloud_requests": calls,
+            "data_categories": sorted(categories) if provider else [],
             "scope": [str(item) for item in scope.document_ids],
             "sources": [str(item.source_id) for item in sources],
             "notice": notice, "execution_details": details, "completion": completion,
@@ -383,5 +511,6 @@ async def chat(
     message.cloud_provider = provider
     message.cloud_requests = calls if provider else None
     message.research_notice = notice
+    message.research_result = research_result(completion) if provider else None
     message.execution_details = details
     return message

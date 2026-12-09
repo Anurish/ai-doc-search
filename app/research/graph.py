@@ -6,11 +6,15 @@ from time import monotonic
 from typing import Literal, TypedDict
 from uuid import UUID
 
+from fastapi import HTTPException
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.research.provider_policy import (
+    PrivateProviderPayload, protect_provider_payload, provider_failure, retry_delay,
+)
 from app.research.tools import invoke_tool
 
 
@@ -49,6 +53,7 @@ class Turn(TypedDict):
     calculations: dict[str, dict]
     searches: list[str]
     stalled_searches: int
+    force_close: bool
     pending: list[dict]
     details: list[dict[str, str]]
     provider_calls: int
@@ -66,7 +71,8 @@ class GroundingReview(BaseModel):
 
 
 RULES = """Research the current user question. Choose any tools needed using the search results.
-Prefer hybrid search for discovery. Refine a search or inspect neighboring chunks if a required
+Prefer a focused hybrid search for discovery. List document metadata when a name or ID is needed
+to narrow the search. Refine a search or inspect neighboring chunks if a required
 premise is missing. When a source delegates an operative rule to a referenced policy, register,
 or exception, look up the reference and its actual requirements. If the referenced rule cannot
 be found, identify it as unresolved. Finish once the requested decision has enough evidence.
@@ -206,12 +212,39 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
     definitions = {
         tool.name: {"description": tool.description, "arguments": tool.args_schema.model_json_schema()}
         for tool in tools
-    }
+    } if json_actions else {}
     answer_schema = json.dumps(Answer.model_json_schema(), separators=(",", ":"))
     native = model.bind_tools(tools) if not json_actions else model
     journal: list[dict[str, str]] = []
     counters = {"provider_calls": 0, "tokens": 0}
     latest: Turn | None = None
+
+    retried = False
+
+    async def call_provider(client, messages, until, *, remaining_calls, stage):
+        nonlocal retried
+        protect_provider_payload(settings, [str(message.content) for message in messages])
+        while True:
+            await authorize()
+            call_started = monotonic()
+            counters["provider_calls"] += 1
+            try:
+                async with asyncio.timeout(min(25, max(0, until - monotonic()))):
+                    response = await client.ainvoke(messages)
+                protect_provider_payload(settings, [str(response.content), str(response.tool_calls)])
+            except Exception as exc:
+                status = provider_failure(exc)
+                journal.append({"label": stage, "status": status,
+                                "detail": f"{monotonic() - call_started:.2f} s"})
+                backoff = retry_delay(exc)
+                if retried or remaining_calls < 2 or backoff is None or until - monotonic() < backoff + 2:
+                    raise
+                retried = True
+                await asyncio.sleep(backoff)
+            else:
+                journal.append({"label": stage, "status": "received",
+                                "detail": f"{monotonic() - call_started:.2f} s"})
+                return response
 
     async def review(answer: Answer, state: Turn) -> tuple[Answer, str]:
         claims = grounded_claims(answer, state["evidence"], state["calculations"], question)
@@ -229,13 +262,10 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
         status = "grounding_unavailable"
         accepted = Answer()
         if estimated <= remaining and monotonic() < deadline:
-            await authorize()
-            counters["provider_calls"] += 1
             try:
-                async with asyncio.timeout(max(0, deadline - monotonic() - .15)):
-                    response = await final_model.ainvoke([
-                        SystemMessage(content=REVIEW_RULES), HumanMessage(content=payload),
-                    ])
+                response = await call_provider(final_model, [
+                    SystemMessage(content=REVIEW_RULES), HumanMessage(content=payload),
+                ], deadline - .15, remaining_calls=1, stage="Review provider")
                 counters["tokens"] += (response.usage_metadata or {}).get("total_tokens", estimated)
                 verdict = GroundingReview.model_validate_json(response.text, strict=True)
                 if any(not 0 <= i < len(claims) for i in verdict.supported_claims) or any(
@@ -248,9 +278,13 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                                  if i in verdict.supported_limitations],
                 )
                 status = "complete" if accepted == answer else "partial"
+            except HTTPException:
+                raise
             except Exception as exc:
+                if provider_failure(exc) != "provider_error":
+                    status = provider_failure(exc)
                 journal.append({"label": "Grounding review", "status": status,
-                                "detail": type(exc).__name__})
+                                "detail": "Review did not complete"})
         journal.append({"label": "Grounding review", "status": status,
                         "detail": f"{len(accepted.claims)} of {len(answer.claims)} claims accepted"})
         return accepted, status
@@ -258,11 +292,11 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
     async def decide(state: Turn):
         nonlocal latest
         latest = state
-        await authorize()
         remaining = settings.research_token_budget - state["tokens"]
         review_calls = int(final_model is not None)
         closing = (
-            state["provider_calls"] >= settings.research_provider_calls - 1 - review_calls
+            state["force_close"]
+            or state["provider_calls"] >= settings.research_provider_calls - 1 - review_calls
             or state["tool_calls"] >= settings.research_tool_calls
             or len(state["searches"]) >= settings.research_search_attempts
             or state["stalled_searches"] >= 2
@@ -295,28 +329,22 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
         if context_bytes + 2400 > remaining:
             return {"status": "budget_exhausted", "pending": []}
         client = (final_model or model) if closing else native
-        counters["provider_calls"] += 1
         try:
             call_deadline = deadline - review_seconds if closing else research_deadline
-            async with asyncio.timeout(min(25, max(0, call_deadline - monotonic()))):
-                response: AIMessage = await client.ainvoke(messages)
-        except TimeoutError:
-            if not closing and monotonic() >= research_deadline:
-                return {**counters, "status": "running", "pending": []}
-            journal.append({"label": "Provider", "status": "timeout"})
-            return {**counters, "status": "timeout", "pending": []}
+            reserve = review_calls + int(not closing)
+            response: AIMessage = await call_provider(
+                client, messages, call_deadline,
+                remaining_calls=settings.research_provider_calls - counters["provider_calls"] - reserve,
+                stage="Synthesis provider" if closing else "Research provider",
+            )
+        except HTTPException:
+            raise
         except Exception as exc:
-            code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
-            cause = getattr(exc, "__cause__", None)
-            code = code or getattr(cause, "code", None)
-            status = {
-                401: "provider_authentication_failed",
-                403: "provider_access_denied",
-                404: "model_unavailable",
-                429: "rate_limited",
-            }.get(code, "provider_error")
-            journal.append({"label": "Provider", "status": status,
-                            "detail": type(exc).__name__})
+            status = provider_failure(exc)
+            if status == "private_content_blocked":
+                journal.append({"label": "Cloud payload", "status": status})
+            if status == "timeout" and not closing and state["evidence"]:
+                return {**counters, "status": "running", "force_close": True, "pending": []}
             return {**counters, "status": status, "pending": []}
         usage = response.usage_metadata or {}
         counters["tokens"] += usage.get("total_tokens", context_bytes + 2400)
@@ -328,10 +356,15 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                     calls = [{"name": payload["tool"], "args": payload["arguments"], "id": None}]
                 else:
                     answer = Answer.model_validate(payload)
+                    protect_provider_payload(settings, [answer.model_dump_json()])
                     status = "complete"
                     if final_model is not None:
                         answer, status = await review(answer, state)
+                    if state["force_close"] and status == "complete":
+                        status = "partial" if answer.claims else "timeout"
                     return {**counters, "answer": answer, "status": status, "pending": []}
+            except PrivateProviderPayload:
+                return {**counters, "status": "private_content_blocked", "pending": []}
             except (ValueError, ValidationError):
                 if closing:
                     return {**counters, "status": "invalid_response", "pending": []}
@@ -399,6 +432,11 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                 retained = []
                 used = sum(len(str(message.content).encode("utf-8")) for message in messages)
                 for source in result:
+                    try:
+                        protect_provider_payload(settings, [source["text"]])
+                    except PrivateProviderPayload:
+                        filtered_count += 1
+                        continue
                     source_id = source["source_id"]
                     encountered_sources.append(source_id)
                     source = {**source, "text": source["text"][:1400]}
@@ -447,7 +485,13 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
             if encountered_sources:
                 detail["source_ids"] = ",".join(encountered_sources)
             if getattr(settings, "research_synthetic_traces", False):
-                detail["arguments"] = json.dumps(args, ensure_ascii=False)[:2000]
+                serialized = json.dumps(args, ensure_ascii=False)
+                try:
+                    protect_provider_payload(settings, [serialized])
+                except PrivateProviderPayload:
+                    pass
+                else:
+                    detail["arguments"] = serialized[:2000]
             journal.append(detail)
             payload = json.dumps(result, ensure_ascii=False)
             messages.append(
@@ -473,7 +517,7 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
     initial: Turn = {
         "objective": question,
         "messages": [HumanMessage(content=question)], "evidence": {}, "calculations": {},
-        "searches": [], "stalled_searches": 0, "pending": [], "details": [],
+        "searches": [], "stalled_searches": 0, "force_close": False, "pending": [], "details": [],
         "provider_calls": 0, "tool_calls": 0,
         "tokens": 0, "answer": None, "status": "running",
     }

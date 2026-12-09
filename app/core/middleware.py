@@ -2,10 +2,12 @@ import asyncio
 import logging
 import time
 from collections import OrderedDict, deque
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+from fastapi import HTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
+from starlette.responses import JSONResponse
 
 from app.core.sessions import session_cookie_name
 
@@ -15,9 +17,58 @@ auth_attempts: OrderedDict[str, deque[float]] = OrderedDict()
 AUTH_CLIENT_LIMIT = 10_000
 
 
+class ResearchBodyLimit:
+    def __init__(self, app, upload_limit: int):
+        self.app = app
+        self.upload_limit = upload_limit
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "POST":
+            await self.app(scope, receive, send)
+            return
+        path = scope["path"]
+        if path.endswith(("/chat", "/research-approval")):
+            limit = 64 * 1024
+        elif path.endswith("/documents"):
+            limit = self.upload_limit
+        else:
+            await self.app(scope, receive, send)
+            return
+        length = Request(scope).headers.get("content-length")
+        digits = length.lstrip("0") if length and length.isascii() and length.isdecimal() else ""
+        if digits and (len(digits) > 20 or int(digits) > limit):
+            await JSONResponse({"detail": "Request body too large"}, status_code=413)(scope, receive, send)
+            return
+        total = 0
+        rejected = False
+
+        async def limited_receive():
+            nonlocal total
+            message = await receive()
+            total += len(message.get("body", b""))
+            if total > limit:
+                raise HTTPException(413, "Request body too large")
+            return message
+
+        async def limited_send(message):
+            nonlocal rejected
+            if total <= limit:
+                await send(message)
+            elif not rejected:
+                # A body parser may convert a receive error into its generic 400.
+                rejected = True
+                response = JSONResponse({"detail": "Request body too large"}, status_code=413)
+                await response(scope, receive, send)
+
+        await self.app(scope, limited_receive, limited_send)
+
+
 class ObservabilityMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        request_id = request.headers.get("x-request-id", str(uuid4()))
+        try:
+            request_id = str(UUID(request.headers.get("x-request-id", "")))
+        except ValueError:
+            request_id = str(uuid4())
         started = time.monotonic()
 
         if request.method == "POST" and request.url.path in {"/auth/login", "/auth/session", "/auth/register"}:
@@ -32,8 +83,6 @@ class ObservabilityMiddleware(BaseHTTPMiddleware):
             if (window is None and len(auth_attempts) >= AUTH_CLIENT_LIMIT) or (
                 window is not None and len(window) >= 20
             ):
-                from fastapi.responses import JSONResponse
-
                 return JSONResponse(
                     status_code=429,
                     content={"detail": "Too many authentication requests"},
@@ -51,7 +100,8 @@ class ObservabilityMiddleware(BaseHTTPMiddleware):
         response = await call_next(request)
         duration_ms = round((time.monotonic() - started) * 1000, 2)
         response.headers["x-request-id"] = request_id
-        if request.url.path.startswith("/auth/") or session_cookie_name() in request.cookies:
+        if (request.url.path.startswith("/auth/") or session_cookie_name() in request.cookies
+                or "authorization" in request.headers):
             response.headers["cache-control"] = "no-store"
         response.headers["x-content-type-options"] = "nosniff"
         response.headers["x-frame-options"] = "DENY"

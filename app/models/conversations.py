@@ -1,7 +1,8 @@
+from datetime import datetime
 from enum import Enum
 from uuid import UUID, uuid4
 
-from sqlalchemy import ForeignKey, Integer, String, Uuid
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Uuid
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -45,6 +46,8 @@ class ResearchConsent(Base, TimestampMixin):
     provider: Mapped[str] = mapped_column(String(16), nullable=False)
     document_ids: Mapped[list[UUID]] = mapped_column(ARRAY(Uuid(as_uuid=True)), nullable=False)
     message_id: Mapped[UUID | None] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"))
+    approval_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
+    approval_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Message(Base, TimestampMixin):

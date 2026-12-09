@@ -2,7 +2,6 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, Depends, FastAPI, Request
-from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,7 +16,7 @@ from app.api.routes.documents import router as documents_router
 from app.api.routes.conversations import router as conversations_router
 from app.api.routes.workflows import router as workflows_router
 from app.core.database import close_database, init_database
-from app.core.middleware import ObservabilityMiddleware
+from app.core.middleware import ObservabilityMiddleware, ResearchBodyLimit
 from app.core.config import get_settings
 from app.research.checkpoints import initialize_research_checkpoints
 from app.research.memory import initialize_semantic_memory
@@ -47,11 +46,14 @@ app = FastAPI(
 async def handle_validation_error(request: Request, exc: RequestValidationError):
     if request.url.path.startswith("/auth/"):
         return JSONResponse(status_code=422, content={"detail": "Invalid authentication input"})
-    return await request_validation_exception_handler(request, exc)
+    return JSONResponse(status_code=422, content={"detail": [
+        {key: error[key] for key in ("loc", "type", "msg")} for error in exc.errors()
+    ]})
 
 
 settings = get_settings()
 app.add_middleware(ObservabilityMiddleware)
+app.add_middleware(ResearchBodyLimit, upload_limit=settings.max_upload_bytes + 64 * 1024)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[origin.strip() for origin in settings.cors_origins.split(",")],

@@ -140,8 +140,12 @@ class MessageResponse(BaseModel):
     cloud_provider: str | None = None
     cloud_requests: int | None = None
     research_notice: str | None = None
+    research_result: Literal["complete", "partial", "failed", "provider_blocked"] | None = None
     research_steps: list[str] = Field(default_factory=list)
     execution_details: list[dict[str, str]] = Field(default_factory=list)
+
+
+ResearchDataCategory = Literal["question", "document_evidence", "earlier_questions"]
 
 
 class ChatRequest(BaseModel):
@@ -152,7 +156,17 @@ class ChatRequest(BaseModel):
     cloud_providers: list[Literal["gemini", "groq"]] = Field(default_factory=list, max_length=2)
     question: str = Field(min_length=1, max_length=4000)
     limit: int = Field(default=5, ge=1, le=20)
-    document_ids: list[UUID] | None = None
+    document_ids: list[UUID] | None = Field(default=None, max_length=250)
+    approval_id: UUID | None = None
+    cloud_data_categories: set[ResearchDataCategory] | None = Field(default=None, max_length=3)
+
+
+class ResearchApprovalResponse(BaseModel):
+    approval_id: UUID
+    expires_at: datetime
+    provider: Literal["gemini", "groq"]
+    document_ids: list[UUID]
+    data_categories: list[ResearchDataCategory]
 
 
 class WorkflowResponse(BaseModel):

@@ -165,6 +165,14 @@ def main():
                 denied = client.post(url, json={**payload, "document_ids": [str(uuid4())]})
                 assert denied.status_code in (403, 404)
                 assert request(client, "GET", f"{conversations}/{conversation}/messages") == []
+            if os.environ.get("DOCUMIND_EVAL_PREPARE") == "1":
+                payload.update(
+                    request_id=str(uuid4()),
+                    cloud_data_categories=["question", "document_evidence"],
+                )
+                approval = request(client, "POST", url.removesuffix("/chat") + "/research-approval",
+                                   json={**payload, "allow_cloud": False})
+                payload["approval_id"] = approval["approval_id"]
             response = client.post(url, json=payload)
             latency = round(monotonic() - started, 3)
             latencies.append(latency)
