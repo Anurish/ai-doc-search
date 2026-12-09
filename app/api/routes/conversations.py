@@ -11,7 +11,9 @@ from sqlalchemy.orm import selectinload
 from app.api.dependencies import get_current_user
 from app.api.routes.documents import require_workspace_access
 from app.api.schemas import ChatRequest, ConversationCreate, ConversationResponse, MessageResponse
-from app.api.routes.retrieval import Scope, Search, Source, scoped_documents, search_documents
+from app.api.routes.retrieval import (
+    Scope, Search, Source, scoped_documents, search_documents, validate_citation_sources,
+)
 from app.core.config import get_settings
 from app.core.database import get_db_session
 from app.embeddings.providers import LocalEmbeddingProvider
@@ -19,7 +21,7 @@ from app.models.conversations import Citation, Conversation, Message, ResearchCo
 from app.models.identity import User
 from app.models.platform import AuditLog
 from app.research.checkpoints import research_checkpointer
-from app.research.graph import grounded_claims, run_research
+from app.research.graph import calculation_sources, run_research
 from app.research.memory import conversation_context, forget_semantic_memory
 from app.research.providers import configured_providers, provider_model
 from app.research.tools import build_tools
@@ -212,6 +214,7 @@ async def chat(
             raise HTTPException(status_code=403, detail="Selected document scope changed")
         if provider and provider not in configured_providers(get_settings()):
             raise HTTPException(status_code=403, detail="Cloud permission is unavailable")
+        return documents
 
     if request.mode == "agent":
         if not request.allow_cloud or len(request.cloud_providers) != 1:
@@ -241,17 +244,25 @@ async def chat(
             consent = await session.get(ResearchConsent, (conversation.id, request_id), populate_existing=True)
         if consent.submission_hash != submission_hash:
             raise HTTPException(status_code=409, detail="The request ID belongs to a different submission")
-        await authorize()
+        documents = await authorize()
         if consent.message_id:
             message = await session.scalar(select(Message).options(selectinload(Message.citations)).where(
                 Message.id == consent.message_id, Message.conversation_id == conversation.id,
             ))
+            await validate_citation_sources(session, documents, [
+                Source(source_id=item.chunk_id, document_id=item.document_id,
+                       document_name=item.document_name or "", page=item.page_number,
+                       section=item.section_name, text=item.excerpt, position=0)
+                for item in message.citations
+            ])
             audit = await session.scalar(select(AuditLog.details).where(
                 AuditLog.organization_id == organization_id, AuditLog.workspace_id == workspace_id,
                 AuditLog.user_id == user.id, AuditLog.resource_id == str(conversation_id),
                 AuditLog.action == "chat.answer", AuditLog.details["message_id"].as_string() == str(message.id),
             ))
             if audit:
+                if audit.get("sources", []) != [str(item.chunk_id) for item in message.citations]:
+                    raise HTTPException(status_code=409, detail="Cited evidence changed; submit a new request")
                 attach_metadata(message, audit)
             return message
         history = await conversation_context(session, conversation, document_ids, question, settings)
@@ -270,34 +281,26 @@ async def chat(
                 checkpointer=checkpointer, thread_id=thread_id, final_model=final_model,
                 history=history,
             )
-        await authorize()
         answer = result["answer"]
         evidence = result["evidence"]
         details = result["details"]
         calls = result["provider_calls"]
         completion = result["status"]
-        claims = grounded_claims(answer, evidence, result["calculations"], question) if answer else []
-        source_ids = dict.fromkeys(
-            str(source_id) for claim in claims for source_id in claim.source_ids
-        )
-        for claim in claims:
-            source_ids.update(dict.fromkeys(str(condition.source_id) for condition in claim.conditions))
-            for calculation_id in claim.calculation_ids:
-                calculation = result["calculations"][calculation_id]
-                for side in ("left", "right"):
-                    operand = calculation[side]
-                    if operand["origin"] == "source":
-                        source_ids[operand["reference"]] = None
-        if completion != "complete":
+        claims = answer.claims if answer else []
+        claim_sources = [dict.fromkeys([
+            *(str(source_id) for source_id in claim.source_ids),
+            *(str(condition.source_id) for condition in claim.conditions),
+            *calculation_sources(claim.calculation_ids, result["calculations"]),
+        ]) for claim in claims]
+        source_ids = dict.fromkeys(item for group in claim_sources for item in group)
+        if completion not in ("complete", "partial"):
             source_ids.update(dict.fromkeys(evidence))
         sources = [Source.model_validate(evidence[source_id]) for source_id in source_ids]
         citation_numbers = {source_id: i for i, source_id in enumerate(source_ids, 1)}
         paragraphs = []
         shown_conditions = set()
-        for claim in claims:
-            citations = " ".join(
-                f"[{citation_numbers[str(source_id)]}]" for source_id in claim.source_ids
-            )
+        for claim, group in zip(claims, claim_sources, strict=True):
+            citations = " ".join(f"[{citation_numbers[source_id]}]" for source_id in group)
             label = "" if claim.kind == "document" else f"**{claim.kind.title()}** "
             if claim.kind != "limit":
                 paragraphs.append(f"{label}{claim.text} {citations}".strip())
@@ -308,14 +311,13 @@ async def chat(
                 shown_conditions.add(key)
                 index = citation_numbers[str(condition.source_id)]
                 heading = "Source limit" if claim.kind == "limit" else f"Condition ({condition.applicability})"
-                paragraphs.append(
-                    f'**{heading}** "{condition.quote}" [{index}]'
-                )
+                quote = condition.quote.translate(str.maketrans("[]", "［］"))
+                paragraphs.append(f'**{heading}** "{quote}" [{index}]')
         if answer and answer.limitations:
             paragraphs.extend(f"**Limitation** {item}" for item in answer.limitations)
-        if answer and len(claims) != len(answer.claims):
-            paragraphs.append("Some findings lacked valid supporting references.")
-        if completion != "complete":
+        if completion == "partial":
+            notice = "Some findings could not be verified from the selected evidence."
+        elif completion != "complete":
             notice = "Agentic research could not be completed. " + completion.replace("_", " ").capitalize() + "."
         content = "\n\n".join(paragraphs) or notice or "The selected evidence did not establish an answer."
         mode = "agent"
@@ -334,7 +336,9 @@ async def chat(
         organization_id, workspace_id, conversation_id, user, session, lock=True,
     )
     if provider or sources:
-        await authorize()
+        documents = await authorize()
+        if provider:
+            await validate_citation_sources(session, documents, sources)
     previous = await session.scalar(
         select(func.max(Message.position)).where(Message.conversation_id == conversation_id)
     )

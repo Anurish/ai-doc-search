@@ -41,8 +41,8 @@ class Source(BaseModel):
     source_id: UUID
     document_id: UUID
     document_name: str
-    page: int | None
-    section: str | None
+    page: int | None = Field(ge=1)
+    section: str | None = Field(max_length=255)
     text: str
     position: int
     strategy: Strategy | None = None
@@ -72,6 +72,27 @@ async def scoped_documents(
         Document.uploader_id == user.id,
         Document.status == DocumentStatus.COMPLETED.value,
     ))}
+
+
+async def validate_citation_sources(
+    session: AsyncSession, documents: dict[UUID, Document], sources: list[Source],
+) -> None:
+    if not sources:
+        return
+    rows = await session.execute(select(
+        DocumentChunk.id, DocumentChunk.document_id, DocumentChunk.page_number,
+        DocumentChunk.section_name, DocumentChunk.content,
+    ).where(DocumentChunk.id.in_([item.source_id for item in sources]),
+            DocumentChunk.document_id.in_(documents)))
+    chunks = {row.id: row for row in rows}
+    for item in sources:
+        chunk = chunks.get(item.source_id)
+        if chunk is None or (
+            item.document_id, item.page, item.section
+        ) != (chunk.document_id, chunk.page_number, chunk.section_name) or not (
+            item.text and chunk.content.startswith(item.text)
+        ):
+            raise HTTPException(status_code=409, detail="Cited evidence changed; submit a new request")
 
 
 @router.post("/search", response_model=list[Source])

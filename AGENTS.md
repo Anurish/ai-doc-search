@@ -32,7 +32,7 @@
 2. Exercise the running application with browser and integration tests where applicable. Use an isolated test environment for tests that create or mutate records.
 3. Check for broken imports, dependency conflicts, runtime errors, security regressions, and unexpected data changes. Verify that each running container contains the intended source or the build artifacts produced from it.
 4. Investigate and resolve confirmed critical failures before advancing. Stop at the current phase while any critical acceptance requirement remains unmet.
-   Controlled exception for Phase 4 from `7870376`: the owner authorized independent implementation and offline verification while external providers block Phase 3 live acceptance. Keep every unresolved Phase 3 check open, including grounded-answer reliability and Groq authentication. Record the development hybrid MRR difference (0.9611 observed, 0.9667 frozen) for separate investigation. This exception leaves independent security and regression gates in force.
+   Controlled exception from `7870376`, continued for Phase 5 from `e18ce13`: the owner authorized independent implementation and offline verification while external providers block live acceptance. Keep every unresolved Phase 3–5 check open, including grounded-answer reliability and Groq authentication. This exception leaves independent security and regression gates in force.
 5. Report actual test evidence, remaining limitations, and blocked checks. Mocked provider tests can verify contracts and error handling. Claims about LLM reasoning require live provider evidence.
 6. Create a recoverable local Git checkpoint after successful verification.
 
@@ -52,6 +52,13 @@ Preserve working functionality throughout development. Keep tests and expected r
 
 - Bind recovery to the same authorized conversation, request ID, provider and selected documents. Reconfirm consent and authorization before any retry. Restart interrupted research with a clean working state, and return an already committed answer for an identical approved retry.
 - Use bounded historical questions and outcome labels for context. Never use earlier answers, excerpts, calculations or hypothetical inputs as current evidence. Keep the optional PostgreSQL semantic Store off by default.
+
+## Phase 5 grounding decisions
+
+- Keep corrective retrieval in the existing model-directed graph. Allow targeted refinements within the authorized selection and neighbor reads from current-turn chunks. Reserve provider calls and wall-clock time for synthesis and one same-provider grounding review. Stop searching after consecutive attempts add no new evidence.
+- Reject claims with invalid references before semantic review. The review can accept individual claims and limitations and cannot introduce prose or citations. Emit verified citation numbers from the backend and confirm their chunk, document, page, section and excerpt against current scoped PostgreSQL rows before storing or returning a committed retry.
+- Preserve exact current user excerpts for calculator operands and follow calculation references to original sources. Keep all review drafts, verdicts, retrieved excerpts and operand records outside durable graph checkpoints. Keep historical questions as reference-resolution context only.
+- Keep the frozen retrieval evaluator and rankings independent from agent changes. The development hybrid MRR difference reproduced at 0.9611 versus 0.9667. The recently recruited staff question moved from rank 2 to 3. Keep the cause of the tie or ordering difference open pending evidence.
 
 ## Phase 3 implementation decisions
 

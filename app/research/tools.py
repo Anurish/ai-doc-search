@@ -14,6 +14,9 @@ class SearchArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     query: str = Field(min_length=1, max_length=1000, pattern=r"\S")
+    document_id: UUID | None = Field(
+        default=None, description="Narrow to one already selected document, using its document ID.",
+    )
     limit: int = Field(default=5, ge=1, le=10)
     page: int | None = Field(default=None, ge=1)
     section: str | None = Field(default=None, max_length=255)
@@ -64,8 +67,11 @@ def build_tools(organization, workspace, user, session, document_ids):
     context = (user, session)
 
     def search_tool(strategy, description):
-        async def search(**arguments):
-            request = Search(document_ids=document_ids, strategy=strategy, **arguments)
+        async def search(document_id=None, **arguments):
+            if document_id is not None and document_id not in document_ids:
+                return {"error": "Search may only target a document in the current selection"}
+            selected = document_ids if document_id is None else [document_id]
+            request = Search(document_ids=selected, strategy=strategy, **arguments)
             results = await search_documents(organization, workspace, request, *context)
             return [item.model_dump(mode="json") for item in results]
 
@@ -107,11 +113,11 @@ def build_tools(organization, workspace, user, session, document_ids):
         ),
         StructuredTool.from_function(
             coroutine=list_selected, name="list_documents", args_schema=EmptyArguments,
-            description="List names and IDs of the currently selected authorized documents.",
+            description="List selected document names and IDs for narrowing a search via document_id.",
         ),
         StructuredTool.from_function(
             coroutine=calculator, name="calculator", args_schema=CalculationArguments,
-            description="Calculate with decimal operands. Cite a retrieved source ID, user input, "
+            description="Calculate with decimal operands. Cite a retrieved source ID, exact user excerpt, "
             "previous calculation ID or explicit mathematical constant for each operand.",
         ),
     ]

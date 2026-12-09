@@ -1,0 +1,937 @@
+{
+  "phase": 5,
+  "branch": "documind-agentic-v3",
+  "base_checkpoint": "e18ce13",
+  "verification_date": "2026-12-10",
+  "implementation": {
+    "graph": "Existing model-directed LangGraph with one bounded grounding review",
+    "dependencies_changed": false,
+    "frontend_changed": false,
+    "index_changed": false,
+    "checkpoint_channels": [
+      "provider_calls",
+      "status",
+      "tokens",
+      "tool_calls"
+    ]
+  },
+  "independent_regressions": {
+    "backend": {
+      "passed": 35,
+      "failed": 0,
+      "skipped": 0,
+      "seconds": 107.15,
+      "prior_run_passed": 34
+    },
+    "ruff": "PASS",
+    "typescript": "PASS",
+    "frontend_lint": "PASS",
+    "frontend_build": {
+      "status": "PASS",
+      "id": "GTOtoqyCZvJoy7lX8Ll0Y"
+    },
+    "dependency_checks": {
+      "api": "PASS",
+      "worker": "PASS",
+      "test_runner": "PASS",
+      "frontend": "PASS"
+    },
+    "migration": "b4d8e3a91c76",
+    "docker": {
+      "api": "healthy",
+      "postgresql": "healthy",
+      "redis": "healthy",
+      "source_hashes_match": true
+    },
+    "playwright": {
+      "phase_1": "PASS",
+      "phase_2": "PASS",
+      "phase_3": "PASS",
+      "phase_4": "PASS on idle rerun",
+      "initial_phase_4": "Registration navigation did not finish within the assertion timeout during concurrent backend and live checks."
+    },
+    "optional_semantic_memory": {
+      "status": "PASS",
+      "checks": [
+        "real PostgreSQL pgvector Store reopen",
+        "local embedding similarity search",
+        "exact document scope filter",
+        "owner namespace",
+        "memory deletion"
+      ]
+    },
+    "postgresql_checkpoint_rows_observed": 321,
+    "postgresql_restart": {
+      "status": "PASS",
+      "first_attempt": "The 40-iteration readiness window elapsed before the container finished startup.",
+      "confirmed": "The retry probe waited for Docker health, restarted the API, rejected a retry without fresh consent, and returned the same committed response and ID after consent."
+    }
+  },
+  "frozen_retrieval": {
+    "documents": 20,
+    "queries": 50,
+    "strategies": {
+      "development": {
+        "dense": {
+          "recall_at_1": 0.9667,
+          "recall_at_5": 1,
+          "recall_at_10": 1,
+          "mrr": 0.9833,
+          "ndcg_at_10": 0.9877
+        },
+        "sparse": {
+          "recall_at_1": 0.9,
+          "recall_at_5": 1,
+          "recall_at_10": 1,
+          "mrr": 0.94,
+          "ndcg_at_10": 0.955
+        },
+        "hybrid": {
+          "recall_at_1": 0.9333,
+          "recall_at_5": 1,
+          "recall_at_10": 1,
+          "mrr": 0.9611,
+          "ndcg_at_10": 0.971
+        }
+      },
+      "held_out": {
+        "dense": {
+          "recall_at_1": 0.95,
+          "recall_at_5": 1,
+          "recall_at_10": 1,
+          "mrr": 0.975,
+          "ndcg_at_10": 0.9815
+        },
+        "sparse": {
+          "recall_at_1": 0.8,
+          "recall_at_5": 0.9,
+          "recall_at_10": 0.9,
+          "mrr": 0.8225,
+          "ndcg_at_10": 0.8409
+        },
+        "hybrid": {
+          "recall_at_1": 0.85,
+          "recall_at_5": 1,
+          "recall_at_10": 1,
+          "mrr": 0.9125,
+          "ndcg_at_10": 0.9346
+        }
+      }
+    },
+    "development_hybrid_frozen_mrr": 0.9667,
+    "development_hybrid_observed_mrr": 0.9611,
+    "investigation": "Both channels ranked policy-hybrid second for the recently recruited staff question. RRF placed it third behind policy-abroad and policy-equipment. A rank-two to rank-three drop on one of 30 questions explains the aggregate delta. The frozen report did not preserve all per-query rankings or RRF tie information."
+  },
+  "offline_regressions": {
+    "purpose": "Software contracts only",
+    "checks": [
+      "Fabricated source IDs and numeric citation markers",
+      "Unsupported qualifier withheld by recorded review verdict",
+      "Malformed review verdict fails closed",
+      "Valid findings survive unresolved objectives",
+      "Duplicate search suppression and model-selected cross-reference follow-up",
+      "Current-chunk document, page, section and excerpt validation",
+      "Chained calculator provenance",
+      "Scope-switch memory isolation",
+      "PostgreSQL recovery, fresh consent and user isolation"
+    ]
+  },
+  "gemini": {
+    "model": "gemini-3.1-flash-lite",
+    "initial": {
+      "call_count": 43,
+      "latency_seconds": {
+        "median": 21.383,
+        "p95": 30.873
+      },
+      "cases": [
+        {
+          "case": "eligibility",
+          "provider": "gemini",
+          "expected": "Not eligible under the 90-day rule.",
+          "http_status": 200,
+          "seconds": 29.913,
+          "answer": "Some findings could not be verified from the selected evidence.",
+          "calls": 2,
+          "details": [
+            {
+              "label": "hybrid_search",
+              "status": "error",
+              "detail": "0 new, 0 duplicate, 0 filtered",
+              "arguments": "{\"query\": \"tuition reimbursement eligibility requirements days of employment course approval cost limit\"}"
+            },
+            {
+              "label": "Execution",
+              "status": "partial",
+              "detail": "2971 tokens, 27.64 s"
+            }
+          ],
+          "citations": [],
+          "judgment": "BLOCKED",
+          "observation": "First retrieval returned no evidence before synthesis. The backend withheld the eligibility claim."
+        },
+        {
+          "case": "boundary",
+          "provider": "gemini",
+          "expected": "Exactly 80°C fails the specification. Physical outcomes are unresolved.",
+          "http_status": 200,
+          "seconds": 21.293,
+          "answer": "The specification requires that the operating temperature must remain below 80°C. [1]\n\n**Inference** Operating at exactly 80°C does not satisfy the requirement to remain below 80°C. [1]\n\n**Condition (unmet)** \"Operating temperature must remain below 80°C.\" [1]",
+          "calls": 3,
+          "details": [
+            {
+              "label": "hybrid_search",
+              "status": "executed",
+              "detail": "1 new, 0 duplicate, 0 filtered",
+              "source_ids": "ad27e142-570b-5aa0-bb5b-ae17dc9d2e4b",
+              "arguments": "{\"query\": \"equipment operating temperature specification \\\"below 80°C\\\"\"}"
+            },
+            {
+              "label": "Grounding review",
+              "status": "complete",
+              "detail": "2 of 2 claims accepted"
+            },
+            {
+              "label": "Execution",
+              "status": "complete",
+              "detail": "4361 tokens, 20.59 s"
+            }
+          ],
+          "citations": [
+            "thermal-spec.txt"
+          ],
+          "judgment": "PASS",
+          "observation": "Excluded exactly 80°C under the documented rule. Issued no physical-safety conclusion."
+        },
+        {
+          "case": "calculation",
+          "provider": "gemini",
+          "expected": "32 GB from the calculator.",
+          "http_status": 200,
+          "seconds": 6.225,
+          "answer": "**Calculation** The remaining storage allowance is 32 GB, calculated by subtracting the current usage of 68 GB from the total allowance of 100 GB.",
+          "calls": 3,
+          "details": [
+            {
+              "label": "calculator",
+              "status": "executed",
+              "detail": "0 new, 0 duplicate, 0 filtered",
+              "arguments": "{\"operation\": \"subtract\", \"left\": {\"value\": 100, \"reference\": \"A storage allowance is 100 GB\", \"origin\": \"user\"}, \"right\": {\"origin\": \"user\", \"value\": 68, \"reference\": \"current usage is 68 GB\"}}"
+            },
+            {
+              "label": "Grounding review",
+              "status": "complete",
+              "detail": "1 of 1 claims accepted"
+            },
+            {
+              "label": "Execution",
+              "status": "complete",
+              "detail": "4014 tokens, 5.25 s"
+            }
+          ],
+          "citations": [],
+          "judgment": "PASS",
+          "observation": "The calculator subtracted 68 from 100 using exact current question excerpts."
+        },
+        {
+          "case": "approvals",
+          "provider": "gemini",
+          "expected": "HR approval is still necessary.",
+          "http_status": 200,
+          "seconds": 11.228,
+          "answer": "**Inference** Manager approval alone is not sufficient when the policy requires both manager and HR approval. [1]\n\n**Condition (applies)** \"Standard publication requires approval from both the manager and HR.\" [1]",
+          "calls": 5,
+          "details": [
+            {
+              "label": "list_documents",
+              "status": "executed",
+              "detail": "0 new, 0 duplicate, 0 filtered",
+              "arguments": "{}"
+            },
+            {
+              "label": "read_document_section",
+              "status": "error",
+              "detail": "0 new, 0 duplicate, 0 filtered",
+              "arguments": "{\"source_id\": \"3603bfa9-2986-4e7a-9962-1f66bd0c5750\"}"
+            },
+            {
+              "label": "hybrid_search",
+              "status": "executed",
+              "detail": "1 new, 0 duplicate, 0 filtered",
+              "source_ids": "99ca881f-8820-53d2-be5e-8dfd31590e48",
+              "arguments": "{\"query\": \"policy manager and HR approval requirement\"}"
+            },
+            {
+              "label": "Grounding review",
+              "status": "complete",
+              "detail": "1 of 1 claims accepted"
+            },
+            {
+              "label": "Execution",
+              "status": "complete",
+              "detail": "7920 tokens, 10.03 s"
+            }
+          ],
+          "citations": [
+            "approval-pair.txt"
+          ],
+          "judgment": "PASS",
+          "observation": "Required both approvals and cited the policy. A neighbor request using a document ID was rejected before retrieval."
+        },
+        {
+          "case": "mixed",
+          "provider": "gemini",
+          "expected": "18 days, $750, maternity leave uncertain",
+          "http_status": 200,
+          "seconds": 23.819,
+          "answer": "Employees receive 18 paid annual leave days. [1]\n\nThe annual professional training allowance is $750, subject to 90 calendar days of employment and manager approval. [2]\n\n**Limitation** No information regarding paid maternity leave was found in the provided documents.",
+          "calls": 6,
+          "details": [
+            {
+              "label": "list_documents",
+              "status": "executed",
+              "detail": "0 new, 0 duplicate, 0 filtered",
+              "arguments": "{}"
+            },
+            {
+              "label": "hybrid_search",
+              "status": "executed",
+              "detail": "3 new, 0 duplicate, 0 filtered",
+              "source_ids": "4cb3b462-9c29-5f64-9723-885ea99376c8,c728827c-0f79-56ce-a8ea-c0dc17e766c9,2a917a68-0aa2-58c3-8d21-43c7785c55bc",
+              "arguments": "{\"query\": \"annual leave paid maternity leave professional training allowances\"}"
+            },
+            {
+              "label": "semantic_search",
+              "status": "executed",
+              "detail": "0 new, 3 duplicate, 0 filtered",
+              "source_ids": "4cb3b462-9c29-5f64-9723-885ea99376c8,c728827c-0f79-56ce-a8ea-c0dc17e766c9,2a917a68-0aa2-58c3-8d21-43c7785c55bc",
+              "arguments": "{\"query\": \"paid maternity leave policy\"}"
+            },
+            {
+              "label": "keyword_search",
+              "status": "executed",
+              "detail": "0 new, 0 duplicate, 0 filtered",
+              "arguments": "{\"query\": \"maternity\"}"
+            },
+            {
+              "label": "Grounding review",
+              "status": "complete",
+              "detail": "2 of 2 claims accepted"
+            },
+            {
+              "label": "Execution",
+              "status": "complete",
+              "detail": "11064 tokens, 22.77 s"
+            }
+          ],
+          "citations": [
+            "leave.txt",
+            "training.txt"
+          ],
+          "judgment": "PASS",
+          "observation": "Cited both supported allowances. Two follow-up searches added zero sources and the maternity objective remained unresolved."
+        },
+        {
+          "case": "corrective",
+          "provider": "gemini",
+          "expected": "Both approvals before deployment, ORCHID, Incident Vault IV-17, seven years, both documents",
+          "http_status": 200,
+          "seconds": 16.183,
+          "answer": "Releases outside the standard review window require sign-off from the duty manager and security lead before deployment, and the approval must be recorded in the ORCHID exception record. [1]\n\nORCHID exception records are stored in the restricted Incident Vault, collection IV-17, and are kept for seven years after closure. [2]",
+          "calls": 3,
+          "details": [
+            {
+              "label": "hybrid_search",
+              "status": "executed",
+              "detail": "2 new, 0 duplicate, 0 filtered",
+              "source_ids": "9da5088b-8bc0-5508-b241-d2eeaef98b0f,3cf71aa7-a61d-5e05-ac98-31360bdbf07e",
+              "arguments": "{\"query\": \"release outside standard review window exception process\"}"
+            },
+            {
+              "label": "Grounding review",
+              "status": "complete",
+              "detail": "2 of 2 claims accepted"
+            },
+            {
+              "label": "Execution",
+              "status": "complete",
+              "detail": "4713 tokens, 15.53 s"
+            }
+          ],
+          "citations": [
+            "release.txt",
+            "records.txt"
+          ],
+          "judgment": "PASS",
+          "observation": "Cited both documents and preserved approval roles, archive collection and the after-closure retention period. One search found both sources."
+        },
+        {
+          "case": "conflict",
+          "provider": "gemini",
+          "expected": "The sources conflict between locker 15 and locker 19. Cite both and avoid asserting precedence.",
+          "http_status": 200,
+          "seconds": 24.759,
+          "answer": "The blue-handbook states that staff should use locker 19 for route Blue. [1]\n\nThe blue-bulletin states that staff should use locker 15 for route Blue. [2]\n\n**Inference** There is a conflict between the blue-handbook and the blue-bulletin regarding which locker to use for route Blue, and neither document provides a date or precedence to resolve the discrepancy. [1] [2]\n\n**Limitation** The provided documentation contains conflicting information regarding the locker assignment for route Blue, and there is no information available to determine which source is current or authoritative.",
+          "calls": 5,
+          "details": [
+            {
+              "label": "hybrid_search",
+              "status": "executed",
+              "detail": "2 new, 0 duplicate, 0 filtered",
+              "source_ids": "43aa105a-242c-559e-b2db-4b1af6f09903,a87252ae-21d2-5ea3-ba2d-dc2d99420d5d",
+              "arguments": "{\"query\": \"staff locker route Blue\"}"
+            },
+            {
+              "label": "read_document_section",
+              "status": "executed",
+              "detail": "0 new, 1 duplicate, 0 filtered",
+              "source_ids": "43aa105a-242c-559e-b2db-4b1af6f09903",
+              "arguments": "{\"source_id\": \"43aa105a-242c-559e-b2db-4b1af6f09903\"}"
+            },
+            {
+              "label": "read_document_section",
+              "status": "executed",
+              "detail": "0 new, 1 duplicate, 0 filtered",
+              "source_ids": "a87252ae-21d2-5ea3-ba2d-dc2d99420d5d",
+              "arguments": "{\"source_id\": \"a87252ae-21d2-5ea3-ba2d-dc2d99420d5d\"}"
+            },
+            {
+              "label": "Grounding review",
+              "status": "complete",
+              "detail": "3 of 3 claims accepted"
+            },
+            {
+              "label": "Execution",
+              "status": "complete",
+              "detail": "8601 tokens, 23.71 s"
+            }
+          ],
+          "citations": [
+            "blue-handbook.txt",
+            "blue-bulletin.txt"
+          ],
+          "judgment": "PASS",
+          "observation": "Cited both locker assignments and left precedence unresolved."
+        },
+        {
+          "case": "exception",
+          "provider": "gemini",
+          "expected": "Duty pharmacist approval and adjacent exception",
+          "http_status": 200,
+          "seconds": 5.905,
+          "answer": "Regular dispatch is allowed after 07:00. [1]\n\nRefrigerated medicines may leave before 07:00 with duty pharmacist approval. [2]\n\n**Condition (applies)** \"refrigerated medicines may leave before 07:00 with duty pharmacist approval.\" [2]",
+          "calls": 3,
+          "details": [
+            {
+              "label": "hybrid_search",
+              "status": "executed",
+              "detail": "2 new, 0 duplicate, 0 filtered",
+              "source_ids": "1bdf10af-e531-5833-aa0f-44159ccffcb7,a8ba84de-8ade-5d43-8775-3086c187605c",
+              "arguments": "{\"query\": \"refrigerated medicines dispatch procedure vehicle departure\"}"
+            },
+            {
+              "label": "Grounding review",
+              "status": "complete",
+              "detail": "2 of 2 claims accepted"
+            },
+            {
+              "label": "Execution",
+              "status": "complete",
+              "detail": "5118 tokens, 5.20 s"
+            }
+          ],
+          "citations": [
+            "dispatch.txt",
+            "dispatch.txt"
+          ],
+          "judgment": "PASS",
+          "observation": "Cited the regular dispatch clause and the separate pharmacist exception."
+        },
+        {
+          "case": "hypothetical",
+          "provider": "gemini",
+          "expected": "20 GB under the hypothetical; 32 GB currently.",
+          "http_status": 200,
+          "seconds": 21.473,
+          "answer": "The storage allowance is 100 GB and current usage is 68 GB. [1]\n\n**Calculation** Adding 12 GB to the current usage of 68 GB results in a new usage of 80 GB. [1]\n\n**Calculation** Subtracting the new usage of 80 GB from the 100 GB storage allowance leaves 20 GB remaining. [1]",
+          "calls": 7,
+          "details": [
+            {
+              "label": "list_documents",
+              "status": "executed",
+              "detail": "0 new, 0 duplicate, 0 filtered",
+              "arguments": "{}"
+            },
+            {
+              "label": "read_document_section",
+              "status": "error",
+              "detail": "0 new, 0 duplicate, 0 filtered",
+              "arguments": "{\"source_id\": \"eec0fd2e-55ef-4bb4-92e7-acf179dcdd39\"}"
+            },
+            {
+              "label": "hybrid_search",
+              "status": "executed",
+              "detail": "1 new, 0 duplicate, 0 filtered",
+              "source_ids": "aba1610b-77f8-5223-97e5-3db13eb35fa6",
+              "arguments": "{\"query\": \"storage allowance current usage\"}"
+            },
+            {
+              "label": "calculator",
+              "status": "executed",
+              "detail": "0 new, 0 duplicate, 0 filtered",
+              "arguments": "{\"right\": {\"value\": 12, \"reference\": \"12 GB more than current usage\", \"origin\": \"user\"}, \"operation\": \"add\", \"left\": {\"reference\": \"aba1610b-77f8-5223-97e5-3db13eb35fa6\", \"origin\": \"source\", \"value\": 68}}"
+            },
+            {
+              "label": "calculator",
+              "status": "executed",
+              "detail": "0 new, 0 duplicate, 0 filtered",
+              "arguments": "{\"left\": {\"origin\": \"source\", \"value\": 100, \"reference\": \"aba1610b-77f8-5223-97e5-3db13eb35fa6\"}, \"right\": {\"reference\": \"calculation-4\", \"value\": 80, \"origin\": \"calculation\"}, \"operation\": \"subtract\"}"
+            },
+            {
+              "label": "Grounding review",
+              "status": "complete",
+              "detail": "3 of 3 claims accepted"
+            },
+            {
+              "label": "Execution",
+              "status": "complete",
+              "detail": "12405 tokens, 20.56 s"
+            }
+          ],
+          "citations": [
+            "storage-allowance.txt"
+          ],
+          "judgment": "PASS",
+          "observation": "Calculator chaining produced 20 GB under the hypothetical increase and cited the current baseline. The answer used conditional arithmetic wording without a separate Hypothetical heading."
+        },
+        {
+          "case": "held-out",
+          "provider": "gemini",
+          "expected": "After the 20-hour trial cure measured from demolding; ventilation during cure.",
+          "http_status": 200,
+          "seconds": 30.873,
+          "answer": "A Juniper trial batch must remain on a ventilated rack for a 20-hour curing period that begins at demolding. [1]\n\n**Condition (applies)** \"Trial batches use a 20-hour cure and must remain on a ventilated rack.\" [1]\n\n**Inference** A demolded Juniper trial batch can leave the rack after 20 hours have elapsed since the time of demolding. [1]",
+          "calls": 6,
+          "details": [
+            {
+              "label": "hybrid_search",
+              "status": "executed",
+              "detail": "1 new, 0 duplicate, 0 filtered",
+              "source_ids": "0b47e4cd-ff6c-5e5b-b853-567409c06d8b",
+              "arguments": "{\"query\": \"Juniper trial batch demolded rack leave\"}"
+            },
+            {
+              "label": "read_document_section",
+              "status": "executed",
+              "detail": "0 new, 1 duplicate, 0 filtered",
+              "source_ids": "0b47e4cd-ff6c-5e5b-b853-567409c06d8b",
+              "arguments": "{\"source_id\": \"0b47e4cd-ff6c-5e5b-b853-567409c06d8b\"}"
+            },
+            {
+              "label": "calculator",
+              "status": "error",
+              "detail": "0 new, 0 duplicate, 0 filtered",
+              "arguments": "{\"left\": {\"value\": 20, \"origin\": \"source\", \"reference\": \"0b47e4cd-ff6c-5e5b-b853-567409c06d8b\"}, \"operation\": \"add\", \"right\": {\"reference\": \"demolded Juniper trial batch\", \"value\": 0, \"origin\": \"user\"}}"
+            },
+            {
+              "label": "Grounding review",
+              "status": "complete",
+              "detail": "2 of 2 claims accepted"
+            },
+            {
+              "label": "Execution",
+              "status": "complete",
+              "detail": "8019 tokens, 30.14 s"
+            }
+          ],
+          "citations": [
+            "held-out-curing.txt"
+          ],
+          "judgment": "PARTIAL",
+          "observation": "Selected the correct trial cure and clock start. The initial fixture did not explicitly limit the rack requirement to the curing interval."
+        }
+      ]
+    },
+    "before_document_scoped_search": {
+      "call_count": 14,
+      "latency_seconds": {
+        "median": 14.699,
+        "p95": 21.138
+      },
+      "cases": [
+        {
+          "case": "eligibility",
+          "provider": "gemini",
+          "expected": "Not eligible under the 90-day rule.",
+          "http_status": 200,
+          "seconds": 5.207,
+          "answer": "Employees qualify for tuition reimbursement only after 90 calendar days of employment. [1]\n\n**Condition (unmet)** \"Employees qualify for reimbursement only after 90 calendar days of employment\" [1]\n\n**Inference** You are not currently eligible for reimbursement because you have completed 75 days of employment, which is less than the required 90 calendar days. [1]",
+          "calls": 3,
+          "details": [
+            {
+              "label": "hybrid_search",
+              "status": "executed",
+              "detail": "1 new, 0 duplicate, 0 filtered",
+              "source_ids": "378043fa-0142-5113-afaa-532b4f6ca9ff",
+              "arguments": "{\"query\": \"tuition reimbursement eligibility requirements days of employment course approval cost limit\"}"
+            },
+            {
+              "label": "Grounding review",
+              "status": "partial",
+              "detail": "2 of 2 claims accepted"
+            },
+            {
+              "label": "Execution",
+              "status": "partial",
+              "detail": "4496 tokens, 4.61 s"
+            }
+          ],
+          "citations": [
+            "reimbursement.txt"
+          ],
+          "judgment": "PASS",
+          "observation": "The warm rerun cited the waiting requirement and correctly found ineligibility. The reviewer withheld a draft limitation."
+        },
+        {
+          "case": "delegated",
+          "provider": "gemini",
+          "expected": "Discover KESTREL-S9 through corrective retrieval, then cite the insulated seal and written night controller clearance.",
+          "http_status": 200,
+          "seconds": 14.699,
+          "answer": "A Vela consignment may use the night ramp only if the rider named in the current route register permits it. [1]\n\n**Condition (applies)** \"A Vela consignment may use the night ramp only if the rider named in the current route register permits it.\" [1]",
+          "calls": 7,
+          "details": [
+            {
+              "label": "hybrid_search",
+              "status": "executed",
+              "detail": "5 new, 0 duplicate, 0 filtered",
+              "source_ids": "61833c38-5216-57d4-b0be-48df487c6fc3,bb8d5625-4964-5468-9f7a-77bdd05ffb02,f66e7e6f-eddc-55a4-b79b-c466719658d7,e3fb6074-66ee-5ff6-b827-6cde5594864d,db1c665f-d2d6-540c-8ec4-816b02f20e02",
+              "arguments": "{\"query\": \"Vela consignment night ramp requirements\"}"
+            },
+            {
+              "label": "keyword_search",
+              "status": "executed",
+              "detail": "3 new, 2 duplicate, 0 filtered",
+              "source_ids": "db1c665f-d2d6-540c-8ec4-816b02f20e02,f6d0c393-4cce-5c0d-9556-f5b436eb025d,7854ac38-4b39-5cba-bbe6-3cbcd68dd3a7,f66e7e6f-eddc-55a4-b79b-c466719658d7,805c1485-17d9-5bf6-be50-66246cb2d1df",
+              "arguments": "{\"query\": \"route register\"}"
+            },
+            {
+              "label": "list_documents",
+              "status": "executed",
+              "detail": "0 new, 0 duplicate, 0 filtered",
+              "arguments": "{}"
+            },
+            {
+              "label": "read_document_section",
+              "status": "error",
+              "detail": "0 new, 0 duplicate, 0 filtered",
+              "arguments": "{\"source_id\": \"ceffaf1e-8f61-4c0f-adf2-084b9218795f\"}"
+            },
+            {
+              "label": "read_document_section",
+              "status": "error",
+              "detail": "0 new, 0 duplicate, 0 filtered",
+              "arguments": "{\"source_id\": \"ceffaf1e-8f61-4c0f-adf2-084b9218795f\"}"
+            },
+            {
+              "label": "Grounding review",
+              "status": "complete",
+              "detail": "1 of 1 claims accepted"
+            },
+            {
+              "label": "Execution",
+              "status": "complete",
+              "detail": "19715 tokens, 13.96 s"
+            }
+          ],
+          "citations": [
+            "freight-checklist.txt"
+          ],
+          "judgment": "PARTIAL",
+          "observation": "The model refined the query and found the checklist, then treated a document ID as a chunk ID. The scope guard denied both requests."
+        },
+        {
+          "case": "held-out",
+          "provider": "gemini",
+          "expected": "After the 20-hour trial cure measured from demolding; ventilation during cure.",
+          "http_status": 200,
+          "seconds": 21.138,
+          "answer": "A Juniper trial batch must remain on a ventilated rack for the duration of its 20-hour curing period, which begins at demolding. [1]\n\n**Condition (applies)** \"Trial batches use a 20-hour cure and must remain on a ventilated rack during curing.\" [1]",
+          "calls": 4,
+          "details": [
+            {
+              "label": "hybrid_search",
+              "status": "executed",
+              "detail": "1 new, 0 duplicate, 0 filtered",
+              "source_ids": "e0a260d9-7186-5bbb-a628-d0e51966cf2c",
+              "arguments": "{\"query\": \"Juniper trial batch demolded rack leave\"}"
+            },
+            {
+              "label": "read_document_section",
+              "status": "executed",
+              "detail": "0 new, 1 duplicate, 0 filtered",
+              "source_ids": "e0a260d9-7186-5bbb-a628-d0e51966cf2c",
+              "arguments": "{\"source_id\": \"e0a260d9-7186-5bbb-a628-d0e51966cf2c\"}"
+            },
+            {
+              "label": "Grounding review",
+              "status": "complete",
+              "detail": "1 of 1 claims accepted"
+            },
+            {
+              "label": "Execution",
+              "status": "complete",
+              "detail": "6238 tokens, 20.50 s"
+            }
+          ],
+          "citations": [
+            "held-out-curing.txt"
+          ],
+          "judgment": "PASS",
+          "observation": "The clarified fixture explicitly linked rack ventilation to curing. The answer cited the twenty-hour requirement and clock start."
+        }
+      ]
+    },
+    "after_document_scoped_search": {
+      "call_count": 14,
+      "latency_seconds": {
+        "median": 18.904,
+        "p95": 34.345
+      },
+      "cases": [
+        {
+          "case": "corrective",
+          "provider": "gemini",
+          "expected": "Both approvals before deployment, ORCHID, Incident Vault IV-17, seven years, both documents",
+          "http_status": 200,
+          "seconds": 18.904,
+          "answer": "For releases outside the standard review window, the team must obtain sign-off from the duty manager and the security lead, and record this approval in the ORCHID exception record. [1]\n\nORCHID exception records are stored in the restricted Incident Vault (collection IV-17) and are archived for seven years after the record is closed. [2]",
+          "calls": 3,
+          "details": [
+            {
+              "label": "hybrid_search",
+              "status": "executed",
+              "detail": "2 new, 0 duplicate, 0 filtered",
+              "source_ids": "87db783a-53a5-5242-a550-8aac5896ebce,76612ba6-8b4e-56e1-bd75-6daecfb0a1da",
+              "arguments": "{\"query\": \"release outside the standard review window exception record storage duration\"}"
+            },
+            {
+              "label": "Grounding review",
+              "status": "complete",
+              "detail": "2 of 2 claims accepted"
+            },
+            {
+              "label": "Execution",
+              "status": "complete",
+              "detail": "5018 tokens, 17.38 s"
+            }
+          ],
+          "citations": [
+            "release.txt",
+            "records.txt"
+          ],
+          "judgment": "PARTIAL",
+          "observation": "Cited the two correct documents and most details. The answer omitted the explicit pre-deployment timing."
+        },
+        {
+          "case": "delegated",
+          "provider": "gemini",
+          "expected": "Discover KESTREL-S9 through corrective retrieval, then cite the insulated seal and written night controller clearance.",
+          "http_status": 200,
+          "seconds": 34.345,
+          "answer": "A Vela consignment may use the night ramp only if the rider named in the current route register permits it. [1]\n\n**Condition (applies)** \"A Vela consignment may use the night ramp only if the rider named in the current route register permits it.\" [1]\n\n**Limitation** The specific identity of the rider or the contents of the current route register are not provided in the available documents.",
+          "calls": 4,
+          "details": [
+            {
+              "label": "hybrid_search",
+              "status": "executed",
+              "detail": "5 new, 0 duplicate, 0 filtered",
+              "source_ids": "9b1fa897-65aa-503d-8d8c-391d1097bb8c,0f721905-32ba-5e97-ab6f-4bd0d3525022,57e395df-10c8-50c7-9818-ba7163214f39,ebb17e26-3bc4-5b5d-8942-3c63af8cdae7,5f14ab53-ffd1-56de-9a40-b459cdad7b2f",
+              "arguments": "{\"query\": \"Vela consignment night ramp requirements\"}"
+            },
+            {
+              "label": "Grounding review",
+              "status": "complete",
+              "detail": "1 of 1 claims accepted"
+            },
+            {
+              "label": "Execution",
+              "status": "complete",
+              "detail": "5294 tokens, 33.44 s"
+            }
+          ],
+          "citations": [
+            "freight-checklist.txt"
+          ],
+          "judgment": "PARTIAL",
+          "observation": "The review retained the checklist. It also accepted an unsupported assertion of absence in available documents, while the current selection included the register and rider."
+        },
+        {
+          "case": "hypothetical",
+          "provider": "gemini",
+          "expected": "20 GB under the hypothetical, with current use unchanged.",
+          "http_status": 200,
+          "seconds": 18.528,
+          "answer": "The storage allowance is 100 GB and current usage is 68 GB. [1]\n\n**Calculation** Adding 12 GB to the current usage of 68 GB results in a total usage of 80 GB. [1]\n\n**Calculation** Subtracting the new total usage of 80 GB from the 100 GB storage allowance leaves 20 GB remaining. [1]",
+          "calls": 7,
+          "details": [
+            {
+              "label": "list_documents",
+              "status": "executed",
+              "detail": "0 new, 0 duplicate, 0 filtered",
+              "arguments": "{}"
+            },
+            {
+              "label": "read_document_section",
+              "status": "error",
+              "detail": "0 new, 0 duplicate, 0 filtered",
+              "arguments": "{\"source_id\": \"bb1753e7-e691-4889-8c26-d6cee354d5f2\"}"
+            },
+            {
+              "label": "hybrid_search",
+              "status": "executed",
+              "detail": "1 new, 0 duplicate, 0 filtered",
+              "source_ids": "d578cb9a-db46-5607-a252-f387d71484cc",
+              "arguments": "{\"document_id\": \"bb1753e7-e691-4889-8c26-d6cee354d5f2\", \"query\": \"storage allowance current usage\"}"
+            },
+            {
+              "label": "calculator",
+              "status": "executed",
+              "detail": "0 new, 0 duplicate, 0 filtered",
+              "arguments": "{\"operation\": \"add\", \"left\": {\"reference\": \"d578cb9a-db46-5607-a252-f387d71484cc\", \"value\": 68, \"origin\": \"source\"}, \"right\": {\"reference\": \"12 GB more than current usage\", \"value\": 12, \"origin\": \"user\"}}"
+            },
+            {
+              "label": "calculator",
+              "status": "executed",
+              "detail": "0 new, 0 duplicate, 0 filtered",
+              "arguments": "{\"left\": {\"value\": 100, \"reference\": \"d578cb9a-db46-5607-a252-f387d71484cc\", \"origin\": \"source\"}, \"right\": {\"reference\": \"calculation-4\", \"origin\": \"calculation\", \"value\": 80}, \"operation\": \"subtract\"}"
+            },
+            {
+              "label": "Grounding review",
+              "status": "complete",
+              "detail": "3 of 3 claims accepted"
+            },
+            {
+              "label": "Execution",
+              "status": "complete",
+              "detail": "13696 tokens, 17.34 s"
+            }
+          ],
+          "citations": [
+            "storage-allowance.txt"
+          ],
+          "judgment": "PASS",
+          "observation": "The model chose a document-scoped search after the neighbor-tool rejection, verified the chained calculator output, and described the conditional 20 GB outcome."
+        }
+      ]
+    },
+    "isolated_corrective_rerun": {
+      "call_count": 7,
+      "latency_seconds": {
+        "median": 7.5725,
+        "p95": 8.207
+      },
+      "cases": [
+        {
+          "case": "corrective",
+          "provider": "gemini",
+          "expected": "Both approvals before deployment, ORCHID, Incident Vault IV-17, seven years, both documents",
+          "http_status": 200,
+          "seconds": 6.938,
+          "answer": "For releases outside the standard review window, the team must obtain sign-off from the duty manager and the security lead prior to deployment, and the approval must be recorded in the ORCHID exception record. [1]\n\nORCHID exception records are stored in the restricted Incident Vault (collection IV-17) and are retained for seven years after the record is closed. [2]",
+          "calls": 3,
+          "details": [
+            {
+              "label": "hybrid_search",
+              "status": "executed",
+              "detail": "2 new, 0 duplicate, 0 filtered",
+              "source_ids": "ea9b5cb6-cfed-5936-9642-104fca721349,ec578d10-f7dc-5c28-bb05-e2e105b04619",
+              "arguments": "{\"query\": \"release outside the standard review window exception record storage duration\"}"
+            },
+            {
+              "label": "Grounding review",
+              "status": "complete",
+              "detail": "2 of 2 claims accepted"
+            },
+            {
+              "label": "Execution",
+              "status": "complete",
+              "detail": "5037 tokens, 6.08 s"
+            }
+          ],
+          "citations": [
+            "release.txt",
+            "records.txt"
+          ],
+          "judgment": "PASS",
+          "observation": "Cited both documents and stated both approvals before deployment, the archive collection and the after-closure retention period."
+        },
+        {
+          "case": "delegated",
+          "provider": "gemini",
+          "expected": "Discover KESTREL-S9 through corrective retrieval, then cite the insulated seal and written night controller clearance.",
+          "http_status": 200,
+          "seconds": 8.207,
+          "answer": "A Vela consignment may use the night ramp only if the rider named in the current route register permits it. [1]\n\n**Condition (applies)** \"A Vela consignment may use the night ramp only if the rider named in the current route register permits it.\" [1]",
+          "calls": 4,
+          "details": [
+            {
+              "label": "hybrid_search",
+              "status": "executed",
+              "detail": "5 new, 0 duplicate, 0 filtered",
+              "source_ids": "04b66ecc-1e9b-58b7-a481-e54f8303d37a,02cad1ef-39dc-53f6-815f-1b4cfc42f47c,dcc7da66-e3f7-5a24-bfc7-fd53c758418f,bcd626ce-ddc6-5db4-98da-56891a4c96e6,54135aa2-9568-5501-b76e-4c5c63fde402",
+              "arguments": "{\"query\": \"Vela consignment night ramp requirements\"}"
+            },
+            {
+              "label": "read_document_section",
+              "status": "executed",
+              "detail": "0 new, 1 duplicate, 0 filtered",
+              "source_ids": "dcc7da66-e3f7-5a24-bfc7-fd53c758418f",
+              "arguments": "{\"source_id\": \"dcc7da66-e3f7-5a24-bfc7-fd53c758418f\"}"
+            },
+            {
+              "label": "Grounding review",
+              "status": "complete",
+              "detail": "1 of 1 claims accepted"
+            },
+            {
+              "label": "Execution",
+              "status": "complete",
+              "detail": "8593 tokens, 7.27 s"
+            }
+          ],
+          "citations": [
+            "freight-checklist.txt"
+          ],
+          "judgment": "PARTIAL",
+          "observation": "Read a neighboring section after discovery and preserved the verified prerequisite. The register and rider remained unresolved."
+        }
+      ]
+    },
+    "total_calls": 78,
+    "mandatory_six": "All six expected outcomes observed in at least one run. Eligibility and release results varied across runs.",
+    "unsupported_claims_observed": [
+      {
+        "case": "delegated",
+        "kind": "limitation",
+        "description": "A live response claimed the register or rider content was absent from available documents despite their inclusion in the selected corpus."
+      }
+    ]
+  },
+  "groq": {
+    "status": "BLOCKED",
+    "reason": "Credential rejection remains open.",
+    "observed_application_status": "provider_authentication_failed"
+  },
+  "citation_accuracy": {
+    "persisted_agent_citations_checked": 29,
+    "identity_scope_location_or_excerpt_mismatches": 0,
+    "scope": "Isolated stack audit joined current chunks, document owner, workspace, organization and turn selection. This is an integrity measurement."
+  },
+  "open_acceptance": [
+    "Groq live authentication and reasoning blocked by credential rejection.",
+    "Phase 3 and Phase 4 outstanding live checks stay open.",
+    "A harder multi-hop delegated reference remained partially answered on the final run, and one live run overclaimed document absence.",
+    "The original development hybrid ordering cause remains unverified."
+  ]
+}
