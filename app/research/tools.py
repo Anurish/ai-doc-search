@@ -1,0 +1,131 @@
+from decimal import Decimal, DecimalException
+from typing import Literal
+from uuid import UUID
+
+from fastapi import HTTPException
+from langchain_core.tools import StructuredTool
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from app.api.routes.retrieval import Scope, Search, Section, scoped_documents
+from app.api.routes.retrieval import search_documents, section_sources
+
+
+class SearchArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: str = Field(min_length=1, max_length=1000, pattern=r"\S")
+    limit: int = Field(default=5, ge=1, le=10)
+    page: int | None = Field(default=None, ge=1)
+    section: str | None = Field(default=None, max_length=255)
+
+
+class SectionArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_id: UUID
+    neighbors: int = Field(default=1, ge=0, le=4)
+
+
+class EmptyArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Operand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    value: Decimal = Field(max_digits=20, decimal_places=10, allow_inf_nan=False)
+    origin: Literal["source", "user", "calculation", "constant"]
+    reference: str = Field(min_length=1, max_length=160)
+
+
+class CalculationArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    operation: Literal["add", "subtract", "multiply", "divide", "min", "max"]
+    left: Operand
+    right: Operand
+
+
+def calculate(operation: str, left: Operand, right: Operand) -> str:
+    from operator import add, mul, sub, truediv
+
+    operations = {
+        "add": add, "subtract": sub, "multiply": mul, "divide": truediv,
+        "min": min, "max": max,
+    }
+    try:
+        return format(operations[operation](left.value, right.value), "f")
+    except DecimalException as exc:
+        raise ValueError("Arithmetic is undefined for these operands") from exc
+
+
+def build_tools(organization, workspace, user, session, document_ids):
+    scope = Scope(document_ids=document_ids)
+    context = (user, session)
+
+    def search_tool(strategy, description):
+        async def search(**arguments):
+            request = Search(document_ids=document_ids, strategy=strategy, **arguments)
+            results = await search_documents(organization, workspace, request, *context)
+            return [item.model_dump(mode="json") for item in results]
+
+        return StructuredTool.from_function(
+            coroutine=search, name=f"{strategy}_search", description=description,
+            args_schema=SearchArguments,
+        )
+
+    async def read_section(source_id, neighbors=1):
+        request = Section(document_ids=document_ids, source_id=source_id, neighbors=neighbors)
+        results = await section_sources(
+            organization, workspace, request, *context, include_other_sections=True,
+        )
+        return [item.model_dump(mode="json") for item in results]
+
+    async def list_selected():
+        documents = await scoped_documents(scope, organization, workspace, *context)
+        return [
+            {"document_id": str(doc.id), "document_name": doc.original_filename}
+            for doc in sorted(documents.values(), key=lambda item: (item.original_filename, item.id))
+        ]
+
+    async def calculator(operation, left, right):
+        await scoped_documents(scope, organization, workspace, *context)
+        left = Operand.model_validate(left)
+        right = Operand.model_validate(right)
+        return {
+            "operation": operation, "result": calculate(operation, left, right),
+            "left": left.model_dump(mode="json"), "right": right.model_dump(mode="json"),
+        }
+
+    return [
+        search_tool("hybrid", "Primary search. Find relevant passages using BGE and BM25 with RRF."),
+        search_tool("semantic", "Find passages by meaning, including conceptual paraphrases."),
+        search_tool("keyword", "Find passages with exact terminology, identifiers or names."),
+        StructuredTool.from_function(
+            coroutine=read_section, name="read_document_section", args_schema=SectionArguments,
+            description="Read a retrieved source and neighboring chunks, including adjacent sections.",
+        ),
+        StructuredTool.from_function(
+            coroutine=list_selected, name="list_documents", args_schema=EmptyArguments,
+            description="List names and IDs of the currently selected authorized documents.",
+        ),
+        StructuredTool.from_function(
+            coroutine=calculator, name="calculator", args_schema=CalculationArguments,
+            description="Calculate with decimal operands. Cite a retrieved source ID, user input, "
+            "previous calculation ID or explicit mathematical constant for each operand.",
+        ),
+    ]
+
+
+async def invoke_tool(tool: StructuredTool, arguments: dict):
+    try:
+        return await tool.ainvoke(arguments)
+    except HTTPException as exc:
+        if exc.status_code in (401, 403):
+            raise
+        return {"error": str(exc.detail)}
+    except ValidationError:
+        return {"error": "Arguments do not match the tool schema"}
+    except ValueError as exc:
+        return {"error": str(exc)}
+

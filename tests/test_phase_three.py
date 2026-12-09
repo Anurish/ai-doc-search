@@ -1,0 +1,100 @@
+from decimal import Decimal
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from langchain_core.messages import AIMessage
+from langchain_core.tools import StructuredTool
+from pydantic import ValidationError
+
+from app.research.graph import Answer, Claim, Condition, grounded_claims, run_research
+from app.research.tools import Operand, SearchArguments, calculate
+
+
+def test_calculator_and_blank_search():
+    one = Operand(value="1.55", origin="user", reference="First input")
+    two = Operand(value="0.25", origin="user", reference="Second input")
+    assert calculate("subtract", one, two) == str(Decimal("1.30"))
+    with pytest.raises(ValidationError):
+        SearchArguments(query="  ")
+
+
+def test_grounding_preserves_supported_claims():
+    valid = uuid4()
+    supported = Claim(kind="document", text="Training requires approval.", source_ids=[valid])
+    invalid = Claim(kind="document", text="Enrollment is automatic.", source_ids=[uuid4()])
+    assert grounded_claims(Answer(claims=[supported, invalid]), {str(valid): {}}, {}) == [supported]
+
+
+@pytest.mark.asyncio
+async def test_model_selected_tools_and_scope_revalidation():
+    identity = str(uuid4())
+    calls = []
+    approvals = []
+
+    async def find(query: str):
+        calls.append(query)
+        return [{"source_id": identity, "text": "Bring a badge."}]
+
+    async def authorize():
+        approvals.append(True)
+
+    class Model:
+        def bind_tools(self, tools):
+            return self
+
+        async def ainvoke(self, messages):
+            if not calls:
+                return AIMessage(content="", tool_calls=[{
+                    "name": "hybrid_search", "args": {"query": "badge"}, "id": "1",
+                }])
+            return AIMessage(content=Answer(claims=[
+                Claim(kind="document", text="Bring a badge.", source_ids=[identity]),
+            ]).model_dump_json())
+
+    tools = [StructuredTool.from_function(
+        coroutine=find, name="hybrid_search", description="Find evidence",
+    )]
+    settings = SimpleNamespace(
+        research_token_budget=44000, research_provider_calls=4, research_tool_calls=4,
+        research_search_attempts=4, research_context_chars=8500, research_timeout=15,
+    )
+    result = await run_research("What should I bring?", Model(), tools, authorize, settings)
+    assert result["status"] == "complete"
+    assert result["provider_calls"] == 2
+    assert len(approvals) == 2
+    assert calls == ["badge"]
+    assert [claim.text for claim in grounded_claims(result["answer"], result["evidence"], {})] == [
+        "Bring a badge.",
+    ]
+
+
+
+def test_unstated_assumption_is_rejected():
+    premise = Claim(kind="assumption", text="Assume a rated capacity of 180 Wh.", user_quote="180 Wh")
+    invented = Claim(kind="assumption", text="Assume a 200 Wh battery.", user_quote="200 Wh")
+    answer = Answer(claims=[premise, invented])
+    assert grounded_claims(answer, {}, {}, "The capacity is 180 Wh.") == [premise]
+
+
+def test_condition_quotes_must_match_authorized_evidence():
+    source_id = uuid4()
+    evidence = {str(source_id): {"text": "Pressure must stay below 80 kPa."}}
+    conditions = [
+        Condition(source_id=source_id, quote="below 80 kPa", applicability="applies"),
+        Condition(source_id=source_id, quote="up to 80 kPa", applicability="applies"),
+    ]
+    claims = [Claim(kind="recommendation", text="Follow the limit.", conditions=[item])
+              for item in conditions]
+    assert grounded_claims(Answer(claims=claims), evidence, {}) == claims[:1]
+
+
+def test_cited_source_limit_owns_its_numeric_recommendation():
+    source_id = uuid4()
+    evidence = {str(source_id): {"text": "Pressure must stay below 80 kPa."}}
+    limit = Claim(kind="limit", text="Use the specified limit.", conditions=[
+        Condition(source_id=source_id, quote="below 80 kPa", applicability="applies"),
+    ])
+    duplicate = Claim(kind="recommendation", text="Use 80 kPa.", source_ids=[source_id])
+    other = Claim(kind="recommendation", text="Inspect the seal.", source_ids=[source_id])
+    assert grounded_claims(Answer(claims=[limit, duplicate, other]), evidence, {}) == [limit, other]

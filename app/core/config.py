@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote
 
-from pydantic import Field, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -46,6 +46,20 @@ class Settings(BaseSettings):
     chunk_size: int = Field(default=1000, gt=0)
     chunk_overlap: int = Field(default=200, ge=0)
     cors_origins: str = "http://127.0.0.1:3000,http://localhost:3000"
+
+    research_cloud_enabled: bool = False
+    groq_api_key: SecretStr | None = None
+    gemini_api_key: SecretStr | None = None
+    groq_model: str = "openai/gpt-oss-20b"
+    gemini_model: str = "gemini-3.1-flash-lite"
+    research_json_providers: str = ""
+    research_synthetic_traces: bool = False
+    research_provider_calls: int = Field(default=7, ge=2, le=20)
+    research_tool_calls: int = Field(default=10, ge=1, le=30)
+    research_search_attempts: int = Field(default=7, ge=1, le=20)
+    research_token_budget: int = Field(default=44000, ge=10000, le=150000)
+    research_context_chars: int = Field(default=8500, ge=3000, le=22000)
+    research_timeout: float = Field(default=45, ge=5, le=120)
 
     @model_validator(mode="after")
     def validate_production_auth(self):

@@ -46,3 +46,9 @@ Preserve working functionality throughout development. Keep tests and expected r
 - [Qdrant Agent Skills](https://github.com/qdrant/skills)
 - [Qdrant hybrid search skill](https://github.com/qdrant/skills/blob/main/skills/qdrant-search-quality/search-strategies/hybrid-search/SKILL.md)
 - [Qdrant multitenancy skill](https://github.com/qdrant/skills/blob/main/skills/qdrant-multitenancy/SKILL.md)
+
+## Phase 3 implementation decisions
+
+- Bind cloud consent to the current chat submission, an explicitly selected provider and the resolved document IDs. Use the Phase 2 scoped retrieval functions from one LangGraph tool loop.
+- Store only execution progress and counts in PostgreSQL graph checkpoints. Keep provider messages, excerpts, tool queries and approval out of those checkpoints. Require a fresh approved request after an interrupted turn.
+- Use provider-reported quota failures and credentials errors when judging live acceptance. Verify source identities and calculator provenance at the backend boundary. Record tool execution and source discovery in local audit logs without exporting research data to LangSmith.

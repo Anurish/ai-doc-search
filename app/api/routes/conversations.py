@@ -1,28 +1,36 @@
-from uuid import UUID
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.dependencies import get_current_user
 from app.api.routes.documents import require_workspace_access
 from app.api.schemas import ChatRequest, ConversationCreate, ConversationResponse, MessageResponse
+from app.api.routes.retrieval import Scope, Search, Source, scoped_documents, search_documents
+from app.core.config import get_settings
 from app.core.database import get_db_session
 from app.embeddings.providers import LocalEmbeddingProvider
-from app.models.conversations import Conversation, Message
+from app.models.conversations import Citation, Conversation, Message
 from app.models.identity import User
 from app.models.platform import AuditLog
+from app.research.checkpoints import research_checkpointer
+from app.research.graph import grounded_claims, run_research
+from app.research.providers import configured_providers, provider_model
+from app.research.tools import build_tools
 
 router = APIRouter(tags=["conversations"])
 
 
 @router.get("/research/status")
 async def research_status() -> dict[str, bool | list[str]]:
+    providers = configured_providers(get_settings())
     return {
         "semantic_configured": LocalEmbeddingProvider().enabled,
-        "cloud_configured": False,
-        "cloud_providers": [],
+        "cloud_configured": bool(providers),
+        "cloud_providers": providers,
     }
 
 
@@ -137,7 +145,7 @@ async def list_messages(
             message.cloud_provider = metadata.get("cloud_provider")
             message.research_notice = metadata.get("notice")
             message.research_steps = metadata.get("steps", [])
-            message.cloud_requests = metadata.get("cloud_requests")
+            message.cloud_requests = metadata.get("cloud_requests") if message.cloud_provider else None
             message.execution_details = metadata.get("execution_details", [])
     return history
 
@@ -157,7 +165,149 @@ async def chat(
 ) -> Message:
     await require_workspace_access(organization_id, workspace_id, user, session)
     await require_conversation(organization_id, workspace_id, conversation_id, user, session)
-    raise HTTPException(
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        detail="Answer generation is unavailable during the research engine rebuild.",
+    question = request.question.strip()
+    if not question:
+        raise HTTPException(status_code=422, detail="Enter a question")
+    scope = Scope(document_ids=request.document_ids or [])
+    settings = get_settings()
+    provider = None
+    model_name = None
+    notice = None
+    details = []
+    calls = 0
+    correlation_id = str(uuid4())
+
+    async def authorize():
+        documents = await scoped_documents(scope, organization_id, workspace_id, user, session)
+        if set(documents) != set(scope.document_ids):
+            raise HTTPException(status_code=403, detail="Selected document scope changed")
+        if provider and provider not in configured_providers(get_settings()):
+            raise HTTPException(status_code=403, detail="Cloud permission is unavailable")
+
+    if request.mode == "agent":
+        if not request.allow_cloud or len(request.cloud_providers) != 1:
+            raise HTTPException(status_code=403, detail="Approve one provider for this request")
+        provider = request.cloud_providers[0]
+        if provider not in configured_providers(settings):
+            raise HTTPException(status_code=503, detail="The selected provider is unavailable")
+        await authorize()
+        tools = build_tools(organization_id, workspace_id, user, session, scope.document_ids)
+        model_name = settings.groq_model if provider == "groq" else settings.gemini_model
+        thread_id = f"{user.id}:{workspace_id}:{conversation_id}:{correlation_id}"
+        model = provider_model(settings, provider)
+        final_model = (
+            model.bind(response_format={"type": "json_object"}) if provider == "groq"
+            else model.bind(response_mime_type="application/json")
+        )
+        async with research_checkpointer(settings) as checkpointer:
+            result = await run_research(
+                question, model, tools, authorize, settings,
+                json_actions=provider in settings.research_json_providers.split(","),
+                checkpointer=checkpointer, thread_id=thread_id, final_model=final_model,
+            )
+        await authorize()
+        answer = result["answer"]
+        evidence = result["evidence"]
+        details = result["details"]
+        calls = result["provider_calls"]
+        completion = result["status"]
+        claims = grounded_claims(answer, evidence, result["calculations"], question) if answer else []
+        source_ids = dict.fromkeys(
+            str(source_id) for claim in claims for source_id in claim.source_ids
+        )
+        for claim in claims:
+            source_ids.update(dict.fromkeys(str(condition.source_id) for condition in claim.conditions))
+            for calculation_id in claim.calculation_ids:
+                calculation = result["calculations"][calculation_id]
+                for side in ("left", "right"):
+                    operand = calculation[side]
+                    if operand["origin"] == "source":
+                        source_ids[operand["reference"]] = None
+        if completion != "complete":
+            source_ids.update(dict.fromkeys(evidence))
+        sources = [Source.model_validate(evidence[source_id]) for source_id in source_ids]
+        citation_numbers = {source_id: i for i, source_id in enumerate(source_ids, 1)}
+        paragraphs = []
+        shown_conditions = set()
+        for claim in claims:
+            citations = " ".join(
+                f"[{citation_numbers[str(source_id)]}]" for source_id in claim.source_ids
+            )
+            label = "" if claim.kind == "document" else f"**{claim.kind.title()}** "
+            if claim.kind != "limit":
+                paragraphs.append(f"{label}{claim.text} {citations}".strip())
+            for condition in claim.conditions:
+                key = (condition.source_id, condition.quote, condition.applicability)
+                if key in shown_conditions:
+                    continue
+                shown_conditions.add(key)
+                index = citation_numbers[str(condition.source_id)]
+                heading = "Source limit" if claim.kind == "limit" else f"Condition ({condition.applicability})"
+                paragraphs.append(
+                    f'**{heading}** "{condition.quote}" [{index}]'
+                )
+        if answer and answer.limitations:
+            paragraphs.extend(f"**Limitation** {item}" for item in answer.limitations)
+        if answer and len(claims) != len(answer.claims):
+            paragraphs.append("Some findings lacked valid supporting references.")
+        if completion != "complete":
+            notice = "Agentic research could not be completed. " + completion.replace("_", " ").capitalize() + "."
+        content = "\n\n".join(paragraphs) or notice or "The selected evidence did not establish an answer."
+        mode = "agent"
+    else:
+        mode = "semantic" if request.mode == "semantic" else "basic"
+        sources = await search_documents(
+            organization_id, workspace_id,
+            Search(document_ids=scope.document_ids, query=question[:1000],
+                   strategy="semantic" if mode == "semantic" else "hybrid", limit=request.limit),
+            user, session,
+        )
+        content = "Local search results" if sources else "No matching excerpts in the selected documents."
+        completion = "complete"
+
+    conversation = await require_conversation(
+        organization_id, workspace_id, conversation_id, user, session, lock=True,
     )
+    if provider or sources:
+        await authorize()
+    previous = await session.scalar(
+        select(func.max(Message.position)).where(Message.conversation_id == conversation_id)
+    )
+    position = 0 if previous is None else previous + 1
+    if position == 0 and conversation.title == "New document conversation":
+        title = " ".join(question.split())
+        conversation.title = title if len(title) <= 76 else title[:75].rstrip() + "…"
+    user_message = Message(
+        conversation_id=conversation_id, role="user", content=question, position=position,
+        document_ids=scope.document_ids, citations=[],
+    )
+    cited_at = datetime.now(UTC)
+    message = Message(
+        id=uuid4(), conversation_id=conversation_id, role="assistant", content=content,
+        position=position + 1, document_ids=scope.document_ids,
+        citations=[
+            Citation(document_id=source.document_id, chunk_id=source.source_id,
+                     document_name=source.document_name, page_number=source.page,
+                     section_name=source.section, excerpt=source.text[:1400],
+                     created_at=cited_at + timedelta(microseconds=index))
+            for index, source in enumerate(sources)
+        ],
+    )
+    session.add_all([user_message, message, AuditLog(
+        organization_id=organization_id, workspace_id=workspace_id, user_id=user.id,
+        action="chat.answer", resource_type="conversation", resource_id=str(conversation_id),
+        details={
+            "message_id": str(message.id), "correlation_id": correlation_id, "mode": mode,
+            "cloud_provider": provider, "model": model_name, "cloud_requests": calls,
+            "scope": [str(item) for item in scope.document_ids],
+            "sources": [str(item.source_id) for item in sources],
+            "notice": notice, "execution_details": details, "completion": completion,
+        },
+    )])
+    await session.commit()
+    message.research_mode = mode
+    message.cloud_provider = provider
+    message.cloud_requests = calls if provider else None
+    message.research_notice = notice
+    message.execution_details = details
+    return message

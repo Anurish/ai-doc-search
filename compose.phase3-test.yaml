@@ -1,0 +1,25 @@
+services:
+  migrate:
+    image: documind-api:phase3
+    environment:
+      JWT_SECRET: ${DOCUMIND_PHASE3_JWT_SECRET:?Set an isolated test signing key}
+  api:
+    image: documind-api:phase3
+    ports: !override ["127.0.0.1:28000:8000"]
+    environment:
+      JWT_SECRET: ${DOCUMIND_PHASE3_JWT_SECRET:?Set an isolated test signing key}
+      CORS_ORIGINS: http://127.0.0.1:23000
+      RESEARCH_SYNTHETIC_TRACES: "true"
+  worker:
+    image: documind-api:phase3
+    environment:
+      JWT_SECRET: ${DOCUMIND_PHASE3_JWT_SECRET:?Set an isolated test signing key}
+  frontend:
+    image: documind-frontend:phase3
+    ports: !override ["127.0.0.1:23000:3000"]
+    build:
+      args:
+        NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:28000
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:28000
+

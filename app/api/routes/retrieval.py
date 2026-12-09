@@ -117,6 +117,13 @@ async def read_document_section(
     organization_id: UUID, workspace_id: UUID, request: Section,
     user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db_session),
 ) -> list[Source]:
+    return await section_sources(organization_id, workspace_id, request, user, session)
+
+
+async def section_sources(
+    organization_id: UUID, workspace_id: UUID, request: Section,
+    user: User, session: AsyncSession, *, include_other_sections: bool = False,
+) -> list[Source]:
     documents = await scoped_documents(request, organization_id, workspace_id, user, session)
     anchor = await session.scalar(select(DocumentChunk).where(
         DocumentChunk.id == request.source_id,
@@ -124,13 +131,15 @@ async def read_document_section(
     ))
     if anchor is None:
         raise HTTPException(status_code=404, detail="Source not found in selected documents")
-    neighbors = await session.scalars(select(DocumentChunk).where(
+    query = select(DocumentChunk).where(
         DocumentChunk.document_id == anchor.document_id,
         DocumentChunk.position.between(
             anchor.position - request.neighbors, anchor.position + request.neighbors,
         ),
-        DocumentChunk.section_name == anchor.section_name,
-    ).order_by(DocumentChunk.position))
+    )
+    if not include_other_sections:
+        query = query.where(DocumentChunk.section_name == anchor.section_name)
+    neighbors = await session.scalars(query.order_by(DocumentChunk.position))
     return [source(documents[anchor.document_id], chunk) for chunk in neighbors]
 
 @router.post("/search/documents", response_model=list[DocumentResponse])

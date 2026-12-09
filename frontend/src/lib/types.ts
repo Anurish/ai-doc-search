@@ -57,6 +57,6 @@ export type ChatMessage = {
   cloud_requests?: number | null;
   research_notice?: string | null;
   research_steps?: string[];
-  execution_details?: { label: string; status: string }[];
+  execution_details?: { label: string; status: string; detail?: string }[];
   document_ids?: string[] | null;
 };

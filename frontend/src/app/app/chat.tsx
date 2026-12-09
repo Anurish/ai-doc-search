@@ -12,7 +12,7 @@ type ScopePickerProps = {
 export function ScopePicker({ documents, selected, onChange, disabled }: ScopePickerProps) {
   const detailsRef = useRef<HTMLDetailsElement>(null);
   const unavailable = selected.filter((id) => !documents.some((doc) => doc.id === id));
-  let label = "All workspace documents";
+  let label = "No documents selected";
   if (selected.length === 1) {
     label = documents.find((doc) => doc.id === selected[0])?.original_filename ?? "Unavailable document";
   } else if (selected.length > 1) {
@@ -37,7 +37,7 @@ export function ScopePicker({ documents, selected, onChange, disabled }: ScopePi
       <fieldset disabled={disabled} className="scopeOptions">
         <legend>Documents to search</legend>
         <button type="button" className="allSources" onClick={() => onChange([])}>
-          All workspace documents {selected.length === 0 && <span aria-hidden="true">✓</span>}
+          No documents selected {selected.length === 0 && <span aria-hidden="true">✓</span>}
         </button>
         {documents.map((doc) => (
           <label key={doc.id}>
@@ -115,10 +115,13 @@ export function ChatTurn({ message, documents }: { message: ChatMessage; documen
         <details className="executionDetails">
           <summary>Execution details</summary>
           <dl>
+            {message.execution_details?.length && message.cloud_requests != null && (
+              <div><dt>Provider calls</dt><dd>{message.cloud_requests}</dd></div>
+            )}
             {(message.execution_details?.length ? message.execution_details :
-              message.cloud_requests != null ? [{ label: "Recorded cloud calls", status: String(message.cloud_requests) }] : []
-            ).map(({ label, status }) => (
-              <div key={label}><dt>{label}</dt><dd>{status}</dd></div>
+              message.cloud_requests != null ? [{ label: "Recorded cloud calls", status: String(message.cloud_requests), detail: undefined }] : []
+            ).map(({ label, status, detail }, index) => (
+              <div key={index}><dt>{label}</dt><dd>{status}{detail && " · " + detail}</dd></div>
             ))}
           </dl>
           {!!message.research_steps?.length && (
