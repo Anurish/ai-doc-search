@@ -19,6 +19,16 @@ from app.research.provider_policy import (
 from app.research.tools import invoke_tool
 
 
+def provider_returned_model(response: AIMessage) -> str | None:
+    """Read the provider's returned model ID; never substitute the requested alias."""
+    metadata = getattr(response, "response_metadata", {}) or {}
+    for key in ("model_name", "model"):
+        value = metadata.get(key)
+        if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}", value):
+            return value
+    return None
+
+
 class Condition(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -219,7 +229,10 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
     journal: list[dict[str, str]] = []
     counters = {"provider_calls": 0, "tokens": 0}
     latest: Turn | None = None
-    observed = {"reported_tokens": 0, "usage_reports": 0, "corrective_attempts": 0}
+    observed = {
+        "reported_tokens": 0, "usage_reports": 0, "corrective_attempts": 0,
+        "model_identifiers": [],
+    }
     events = []
 
     def record(label, status, detail=None, **counts):
@@ -270,11 +283,14 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                 await asyncio.sleep(backoff)
             else:
                 usage = (response.usage_metadata or {}).get("total_tokens")
+                returned_model = provider_returned_model(response)
+                if returned_model and returned_model not in observed["model_identifiers"]:
+                    observed["model_identifiers"].append(returned_model)
                 if usage is not None:
                     observed["reported_tokens"] += usage
                     observed["usage_reports"] += 1
                 record(stage, "received", f"{monotonic() - call_started:.2f} s",
-                       reported_tokens=usage)
+                       reported_tokens=usage, provider_model=returned_model)
                 journal.append({"label": stage, "status": "received",
                                 "detail": f"{monotonic() - call_started:.2f} s"})
                 return response

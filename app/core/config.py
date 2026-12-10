@@ -51,8 +51,10 @@ class Settings(BaseSettings):
     research_semantic_memory_enabled: bool = False
     groq_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
+    openai_api_key: SecretStr | None = None
     groq_model: str = "openai/gpt-oss-20b"
     gemini_model: str = "gemini-3.1-flash-lite"
+    openai_model: str = "gpt-5.4-mini"
     research_json_providers: str = ""
     research_synthetic_traces: bool = False
     research_provider_calls: int = Field(default=7, ge=2, le=20)

@@ -184,10 +184,10 @@ ResearchDataCategory = Literal["question", "document_evidence", "earlier_questio
 
 class ChatRequest(BaseModel):
     request_id: UUID | None = None
-    mode: Literal["auto", "basic", "semantic", "agent"] = "basic"
+    mode: Literal["auto", "basic", "semantic", "agent"] = "auto"
     allow_cloud: bool = False
     offer_cloud_consent: bool = False
-    cloud_providers: list[Literal["gemini", "groq"]] = Field(default_factory=list, max_length=2)
+    cloud_providers: list[Literal["gemini", "groq", "openai"]] = Field(default_factory=list, max_length=3)
     question: str = Field(min_length=1, max_length=4000)
     limit: int = Field(default=5, ge=1, le=20)
     document_ids: list[UUID] | None = Field(default=None, max_length=250)
@@ -199,7 +199,7 @@ class ChatRequest(BaseModel):
 class ResearchApprovalResponse(BaseModel):
     approval_id: UUID
     expires_at: datetime
-    provider: Literal["gemini", "groq"]
+    provider: Literal["gemini", "groq", "openai"]
     document_ids: list[UUID]
     data_categories: list[ResearchDataCategory]
 

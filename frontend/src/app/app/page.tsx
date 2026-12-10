@@ -3,6 +3,7 @@
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
+import { automaticExecutionMode } from "@/lib/automatic-research";
 import { ChatTurn, ScopePicker } from "./chat";
 import { LocalSearch } from "./local-search";
 import { useAuth } from "@/lib/auth";
@@ -14,8 +15,8 @@ import type {
   Workspace,
 } from "@/lib/types";
 
-type ResearchMode = "basic" | "semantic" | "agent";
-type CloudProvider = "groq" | "gemini";
+type ResearchMode = "auto" | "basic" | "semantic" | "agent";
+type CloudProvider = "groq" | "gemini" | "openai";
 type ResearchStatus = {
   semantic_configured: boolean;
   cloud_configured: boolean;
@@ -27,7 +28,8 @@ type PendingApproval = {
   expiresAt: string;
   decide: (decision: "approve" | "decline" | "expired") => void;
 };
-const providerName = (provider: CloudProvider) => provider === "groq" ? "Groq" : "Gemini";
+const providerName = (provider: CloudProvider) =>
+  provider === "groq" ? "Groq" : provider === "openai" ? "OpenAI" : "Gemini";
 
 type Tab = "documents" | "chat";
 export default function WorkspacePage() {
@@ -52,7 +54,7 @@ export default function WorkspacePage() {
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
-  const [researchMode, setResearchMode] = useState<ResearchMode>("basic");
+  const [researchMode, setResearchMode] = useState<ResearchMode>("auto");
   const [cloudConsent, setCloudConsent] = useState(false);
   const [approval, setApproval] = useState<PendingApproval>();
   const [progress, setProgress] = useState("");
@@ -433,6 +435,7 @@ export default function WorkspacePage() {
         { title: "New document conversation" },
       );
       setConversations((items) => [conversation, ...items]);
+      setResearchMode("auto");
       chooseConversation(conversation.id);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to create conversation");
@@ -487,7 +490,14 @@ export default function WorkspacePage() {
       setError("Remove unavailable documents from your selection before sending.");
       return;
     }
-    const allowCloud = researchStatus?.cloud_configured === true && cloudConsent && researchMode === "agent";
+    const plannedMode: ResearchMode = researchMode === "auto"
+      ? automaticExecutionMode(sentQuestion, messages.length > 0)
+      : researchMode;
+    const canUseCloud = researchStatus?.cloud_configured === true
+      && (researchStatus.cloud_providers?.length ?? 0) > 0;
+    const executionMode: ResearchMode = plannedMode === "agent" && !canUseCloud ? "basic" : plannedMode;
+    const automaticConsent = researchMode === "auto" && executionMode === "agent";
+    const allowCloud = executionMode === "agent" && canUseCloud && (automaticConsent || cloudConsent);
     if (researchMode === "agent" && !allowCloud) {
       setError("Authorize " + providerName(primaryProvider) + " for this question or choose a local mode.");
       return;
@@ -495,7 +505,7 @@ export default function WorkspacePage() {
     setCloudConsent(false);
     setQuestion("");
     const submittedConversation = conversationId;
-    const fingerprint = JSON.stringify([conversationId, sentQuestion, researchMode, primaryProvider, [...searchScope].sort(), semanticMemory]);
+    const fingerprint = JSON.stringify([conversationId, sentQuestion, executionMode, primaryProvider, [...searchScope].sort(), semanticMemory]);
     const submissionId = retrySubmission.current?.fingerprint === fingerprint
       ? retrySubmission.current.id : crypto.randomUUID();
     submissionInProgress.current = true;
@@ -510,7 +520,7 @@ export default function WorkspacePage() {
       const payload = {
         question: sentQuestion,
         request_id: submissionId,
-        mode: researchMode,
+        mode: executionMode,
         cloud_providers: allowCloud ? [primaryProvider] : [],
         limit: 5,
         document_ids: searchScope,
@@ -839,12 +849,13 @@ export default function WorkspacePage() {
                     setResearchMode(event.target.value as ResearchMode);
                     setCloudConsent(false);
                   }}>
+                    <option value="auto">Automatic</option>
                     <option value="basic">Local Search</option>
                     <option value="semantic" disabled={!researchStatus?.semantic_configured}>Semantic search</option>
                     <option value="agent" disabled={!researchStatus?.cloud_configured}>Agentic Research</option>
                   </select>
                 </label>
-                {researchMode === "agent" && researchStatus?.cloud_configured && (
+                {(researchMode === "agent" || researchMode === "auto") && researchStatus?.cloud_configured && (
                   <>
                   <label>Provider{" "}
                     <select value={primaryProvider} disabled={sending} onChange={(event) => {
@@ -855,13 +866,15 @@ export default function WorkspacePage() {
                         <option key={provider} value={provider}>{providerName(provider)}</option>)}
                     </select>
                   </label>
-                  <label><input type="checkbox" checked={cloudConsent} disabled={sending}
-                    onChange={(event) => setCloudConsent(event.target.checked)} />
-                    Allow {providerName(primaryProvider)} to receive this question, relevant earlier questions from this selection, and selected excerpts for this request.
-                  </label>
+                  {researchMode === "agent" ? (
+                    <label><input type="checkbox" checked={cloudConsent} disabled={sending}
+                      onChange={(event) => setCloudConsent(event.target.checked)} />
+                      Allow {providerName(primaryProvider)} to receive this question, relevant earlier questions from this selection, and selected excerpts for this request.
+                    </label>
+                  ) : <small>Automatic will request approval before sending complex research to {providerName(primaryProvider)}.</small>}
                   </>
                 )}
-                {researchStatus?.semantic_memory_configured && researchMode === "agent" && (
+                {researchStatus?.semantic_memory_configured && (researchMode === "agent" || researchMode === "auto") && (
                   <label><input type="checkbox" checked={semanticMemory} disabled={composerDisabled}
                     onChange={(event) => { setSemanticMemory(event.target.checked); setCloudConsent(false); }} />
                     Use long-term semantic memory for this request

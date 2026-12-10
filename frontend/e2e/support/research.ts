@@ -49,7 +49,7 @@ export async function selectDocuments(page: Page, names: string[]) {
 
 export async function submit(page: Page, question: string, documentIds: string[], provider?: string) {
   await page.getByLabel("Ask your documents").fill(question);
-  if (provider) await page.getByRole("checkbox", { name: /Allow (Gemini|Groq)/ }).check();
+  if (provider) await page.getByRole("checkbox", { name: /Allow (Gemini|Groq|OpenAI)/ }).check();
   const pending = page.waitForResponse((response) =>
     response.url().endsWith("/chat") && response.request().method() === "POST");
   await page.getByRole("button", { name: "Send question" }).click();

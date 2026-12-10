@@ -13,7 +13,11 @@ docker compose ps -a
 
 Open [http://localhost:3000/app](http://localhost:3000/app). The API readiness endpoint is [http://127.0.0.1:8000/health/ready](http://127.0.0.1:8000/health/ready). Set `EMBEDDING_MODEL=BAAI/bge-small-en-v1.5` to enable local BGE indexing. The existing Compose project runs PostgreSQL, Redis, RustFS, Qdrant, API, worker and frontend. Never remove volumes during an upgrade or rollback.
 
-Cloud research is disabled by default. Set `RESEARCH_CLOUD_ENABLED=true` only when a provider is configured. Each cloud request still requires explicit consent for the selected provider and documents. Store `GROQ_API_KEY` and `GEMINI_API_KEY` only in ignored `.env`; a nonempty key is not proof that it is valid. Phase 8 recorded Groq authentication rejection and Gemini unavailability. Recheck with one consented synthetic request after securely updating credentials. Do not paste keys into support requests.
+New conversations start in **Automatic** mode. Straightforward factual questions use local hybrid retrieval and show cited passages. General analysis, calculations, comparisons, and follow-ups route to the existing LangGraph and require an explicit, provider-specific approval before any cloud request. **Local Search**, **Agentic Research**, and provider choices remain available under Research Options. Automatic routing only chooses the execution path; it does not generate or change answers.
+
+Cloud research is disabled by default. Set `RESEARCH_CLOUD_ENABLED=true` to expose configured providers. Groq, Gemini, and OpenAI use the same LangGraph, tools, authorization, checkpoints, grounding, and citation validation. Configure `GROQ_API_KEY`, `GEMINI_API_KEY`, or `OPENAI_API_KEY` only in ignored `.env`. `OPENAI_MODEL` defaults to `gpt-5.4-mini`; each provider model can be configured independently. Provider failures never silently switch models. An approved request names the provider before any cloud call. A nonempty key and a listed model do not establish available billing or successful inference.
+
+The OpenAI key currently authenticates against the official model catalog and the catalog lists `gpt-5.4-mini-2026-03-17`. The controlled inference check returned HTTP 429 `credit_balance_exhausted`, so no OpenAI agentic browser result is considered a pass until credits are available. The previous Groq and Gemini live limitations remain open. Never paste keys into chat, logs, support requests, or Git.
 
 ## Architecture and operations
 

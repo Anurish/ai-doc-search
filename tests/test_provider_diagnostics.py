@@ -1,4 +1,4 @@
-from app.research.provider_policy import provider_diagnostic
+from app.research.provider_policy import provider_diagnostic, provider_failure
 
 
 class ProviderResponse:
@@ -83,3 +83,22 @@ def test_provider_diagnostic_classifies_rejected_model_tool_call():
     )
     assert result["provider_request_id"] == "req_tool123"
     assert "sensitive generated content" not in str(result)
+
+
+def test_provider_credit_exhaustion_is_not_misclassified_as_rate_limiting():
+    error = ProviderError(429, {"x-request-id": "req_credit123"}, {
+        "error": {
+            "type": "insufficient_quota",
+            "code": "credit_balance_exhausted",
+            "message": "No credits remain.",
+        },
+    })
+
+    result = provider_diagnostic(error)
+
+    assert provider_failure(error) == "provider_billing_unavailable"
+    assert result["error_category"] == "provider_billing_unavailable"
+    assert result["sanitized_error_message"] == (
+        "Provider billing is unavailable for this account. Error code: credit_balance_exhausted."
+    )
+    assert "No credits remain" not in str(result)

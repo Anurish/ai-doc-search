@@ -6,7 +6,7 @@ class PrivateProviderPayload(ValueError):
 
 
 def protect_provider_payload(settings, values: list[str]) -> None:
-    for name in ("groq_api_key", "gemini_api_key", "jwt_secret", "postgres_password",
+    for name in ("groq_api_key", "gemini_api_key", "openai_api_key", "jwt_secret", "postgres_password",
                  "redis_password", "rustfs_access_key", "rustfs_secret_key", "qdrant_api_key"):
         secret = getattr(settings, name, None)
         key = secret.get_secret_value() if hasattr(secret, "get_secret_value") else secret
@@ -19,6 +19,13 @@ def provider_failure(exc: Exception) -> str:
         return "timeout"
     if isinstance(exc, PrivateProviderPayload):
         return "private_content_blocked"
+    body = getattr(exc, "body", None)
+    error = body.get("error", {}) if isinstance(body, dict) else {}
+    if isinstance(error, dict) and (
+        error.get("type") == "insufficient_quota"
+        or error.get("code") == "credit_balance_exhausted"
+    ):
+        return "provider_billing_unavailable"
     code = (getattr(exc, "status_code", None) or getattr(exc, "code", None)
             or getattr(exc.__cause__, "code", None))
     return {
@@ -49,13 +56,14 @@ def provider_diagnostic(exc: Exception) -> dict:
         "timeout": "Provider request timed out.",
         "private_content_blocked": "Provider payload was blocked by the privacy boundary.",
         "provider_tool_call_rejected": "Provider rejected its generated tool call.",
+        "provider_billing_unavailable": "Provider billing is unavailable for this account.",
     }
     message = safe_messages.get(category, "Provider rejected or failed the request.")
     if status == 400 and category != "provider_tool_call_rejected":
         message = "Provider rejected the request format (HTTP 400)."
     elif status == 413:
         message = "Provider rejected the request size (HTTP 413)."
-    elif status == 429:
+    elif status == 429 and category == "rate_limited":
         message = "Provider rate limit reached (HTTP 429)."
     if isinstance(code, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", code):
         message += f" Error code: {code}."

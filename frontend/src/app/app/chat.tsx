@@ -105,7 +105,9 @@ function ExecutionDetails({ trace, replayed }: { trace: ExecutionTrace; replayed
   const rows = [
     ["Status", trace.status + (trace.outcome !== trace.status ? ` · ${trace.outcome.replaceAll("_", " ")}` : "")],
     ["Mode", { basic: "Local Search", semantic: "Semantic search", agent: "Agentic Research" }[trace.mode]],
-    ["Provider and model", [trace.provider, trace.model].filter(Boolean).join(" · ") || "Local"],
+    ["Provider and model", trace.provider
+      ? `${trace.provider} · ${trace.model ?? "model ID unavailable"}`
+      : "Local"],
     ["Retrieval", trace.retrieval.join(", ") || "None"],
     ["Evidence", `${trace.retrieved} retrieved, ${trace.discovered} newly discovered`],
     ["Corrective attempts", trace.corrective_attempts],
@@ -139,7 +141,7 @@ export function ChatTurn({ message, documents }: { message: ChatMessage; documen
       <div className="answerByline"><span aria-hidden="true" className="assistantMark">D</span>DocuMind</div>
       {message.research_mode && (
         <small>
-          {message.research_mode === "agent" ? (message.cloud_provider === "groq" ? "Groq" : message.cloud_provider === "gemini" ? "Gemini" : "Cloud research") :
+          {message.research_mode === "agent" ? (message.cloud_provider === "groq" ? "Groq" : message.cloud_provider === "gemini" ? "Gemini" : message.cloud_provider === "openai" ? "OpenAI" : "Cloud research") :
             message.cloud_requests ? "Local fallback after cloud research" : "Local"}
         </small>
       )}

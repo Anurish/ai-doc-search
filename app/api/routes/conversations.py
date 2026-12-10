@@ -197,7 +197,7 @@ def research_result(completion):
     if completion in ("complete", "partial"):
         return completion
     if completion in ("provider_authentication_failed", "provider_access_denied", "model_unavailable",
-                      "rate_limited", "provider_unavailable"):
+                      "rate_limited", "provider_unavailable", "provider_billing_unavailable"):
         return "provider_blocked"
     return "failed"
 
@@ -433,7 +433,6 @@ async def chat(
                 on_semantic_lookup=record_semantic_lookup,
             )
         tools = build_tools(organization_id, workspace_id, user, session, scope.document_ids)
-        model_name = settings.groq_model if provider == "groq" else settings.gemini_model
         prefix = f"{user.id}:{workspace_id}:{conversation_id}:{request_id}:"
         previous_checkpoint = await session.scalar(text(
             "SELECT EXISTS (SELECT 1 FROM checkpoints WHERE starts_with(thread_id, :prefix))"
@@ -442,7 +441,8 @@ async def chat(
         thread_id = prefix + str(uuid4())
         model = provider_model(settings, provider)
         final_model = (
-            model.bind(response_format={"type": "json_object"}) if provider == "groq"
+            model.bind(response_format={"type": "json_object"})
+            if provider in ("groq", "openai")
             else model.bind(response_mime_type="application/json")
         )
         async with research_checkpointer(settings) as checkpointer:
@@ -458,6 +458,8 @@ async def chat(
         details = result["details"]
         calls = result["provider_calls"]
         observed.update(result.get("observed", {}))
+        model_identifiers = observed.get("model_identifiers", [])
+        model_name = model_identifiers[-1] if model_identifiers else None
         completion = result["status"]
         claims = answer.claims if answer else []
         claim_sources = [dict.fromkeys([
@@ -492,7 +494,17 @@ async def chat(
             notice = "Some findings could not be verified from the selected evidence."
         elif completion != "complete":
             notice = "Agentic research could not be completed. " + completion.replace("_", " ").capitalize() + "."
-        content = "\n\n".join(paragraphs) or notice or "The selected evidence did not establish an answer."
+        if completion not in ("complete", "partial") and sources:
+            paragraphs.append("**Retrieved evidence (not synthesized):**")
+            for index, source in enumerate(sources, 1):
+                location = f" · Page {source.page}" if source.page is not None else ""
+                paragraphs.append(
+                    f"**{source.document_name}{location}** [{index}]\n{source.text}"
+                )
+        content = "\n\n".join(paragraphs) or (
+            "No provider-produced answer was returned."
+            if notice else "The selected evidence did not establish an answer."
+        )
         mode = "agent"
     else:
         mode = "semantic" if request.mode == "semantic" else "basic"
