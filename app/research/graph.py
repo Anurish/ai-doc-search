@@ -13,7 +13,8 @@ from langsmith import tracing_context
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.research.provider_policy import (
-    PrivateProviderPayload, protect_provider_payload, provider_failure, retry_delay,
+    PrivateProviderPayload, protect_provider_payload, provider_diagnostic,
+    provider_failure, retry_delay,
 )
 from app.research.tools import invoke_tool
 
@@ -242,7 +243,24 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                 protect_provider_payload(settings, [str(response.content), str(response.tool_calls)])
             except Exception as exc:
                 status = provider_failure(exc)
-                record(stage, status, f"{monotonic() - call_started:.2f} s")
+                diagnostic = provider_diagnostic(exc)
+                profile = {
+                    "message_count": len(messages),
+                    "message_roles": [getattr(message, "type", "unknown") for message in messages],
+                    "tool_response_messages": sum(
+                        getattr(message, "type", None) == "tool" for message in messages
+                    ),
+                    "assistant_tool_calls": sum(
+                        len(getattr(message, "tool_calls", []) or []) for message in messages
+                    ),
+                    "input_content_bytes": sum(
+                        len(str(message.content).encode("utf-8")) for message in messages
+                    ),
+                    "reported_tokens_before_failure": observed["reported_tokens"],
+                    "usage_reports_before_failure": observed["usage_reports"],
+                }
+                record(stage, status, f"{monotonic() - call_started:.2f} s",
+                       **diagnostic, **profile)
                 journal.append({"label": stage, "status": status,
                                 "detail": f"{monotonic() - call_started:.2f} s"})
                 backoff = retry_delay(exc)
@@ -255,7 +273,8 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                 if usage is not None:
                     observed["reported_tokens"] += usage
                     observed["usage_reports"] += 1
-                record(stage, "received", f"{monotonic() - call_started:.2f} s")
+                record(stage, "received", f"{monotonic() - call_started:.2f} s",
+                       reported_tokens=usage)
                 journal.append({"label": stage, "status": "received",
                                 "detail": f"{monotonic() - call_started:.2f} s"})
                 return response
