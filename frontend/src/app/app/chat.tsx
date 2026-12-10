@@ -143,8 +143,8 @@ export function ChatTurn({ message, documents }: { message: ChatMessage; documen
             message.cloud_requests ? "Local fallback after cloud research" : "Local"}
         </small>
       )}
-      <AnswerText text={message.content} sources={message.research_mode === "agent"
-        ? message.citations.map((citation) => `source-${citation.id}`) : []} />
+      <AnswerText text={message.content}
+        sources={message.citations.map((citation) => `source-${citation.id}`)} />
       {message.execution_trace ? <ExecutionDetails trace={message.execution_trace} replayed={message.replayed} /> : (!!message.execution_details?.length || !!message.research_steps?.length || message.cloud_requests != null) && (
         <details className="executionDetails">
           <summary>Execution details</summary>

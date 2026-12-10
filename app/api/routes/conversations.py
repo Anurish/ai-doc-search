@@ -516,7 +516,18 @@ async def chat(
                    strategy="semantic" if mode == "semantic" else "hybrid", limit=request.limit),
             user, session,
         )
-        content = "Local search results" if sources else "No matching excerpts in the selected documents."
+        if sources:
+            content = "\n\n".join([
+                "Relevant passages from the selected documents:",
+                *(
+                    f"**{source.document_name}"
+                    f"{f' · Page {source.page}' if source.page is not None else ''}** [{index}]\n"
+                    f"{source.text}"
+                    for index, source in enumerate(sources, 1)
+                ),
+            ])
+        else:
+            content = "No matching excerpts in the selected documents."
         completion = "complete"
         strategy = "semantic" if mode == "semantic" else "hybrid"
         if scope.document_ids:
