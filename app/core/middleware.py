@@ -1,7 +1,9 @@
 import asyncio
+import json
 import logging
 import time
 from collections import OrderedDict, deque
+from contextvars import ContextVar
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -12,7 +14,8 @@ from starlette.responses import JSONResponse
 from app.core.sessions import session_cookie_name
 
 
-logger = logging.getLogger("documind.request")
+request_correlation: ContextVar[str | None] = ContextVar("request_correlation", default=None)
+logger = logging.getLogger("uvicorn.error.documind.request")
 auth_attempts: OrderedDict[str, deque[float]] = OrderedDict()
 AUTH_CLIENT_LIMIT = 10_000
 
@@ -69,7 +72,8 @@ class ObservabilityMiddleware(BaseHTTPMiddleware):
             request_id = str(UUID(request.headers.get("x-request-id", "")))
         except ValueError:
             request_id = str(uuid4())
-        started = time.monotonic()
+        request.state.correlation_id = request_id
+        request.state.started = started = time.monotonic()
 
         if request.method == "POST" and request.url.path in {"/auth/login", "/auth/session", "/auth/register"}:
             client = request.client.host if request.client else "unknown"
@@ -97,7 +101,11 @@ class ObservabilityMiddleware(BaseHTTPMiddleware):
             if request.url.path in {"/auth/login", "/auth/session"} and len(window) > 5:
                 await asyncio.sleep(min(0.05 * (len(window) - 5), 0.5))
 
-        response = await call_next(request)
+        token = request_correlation.set(request_id)
+        try:
+            response = await call_next(request)
+        finally:
+            request_correlation.reset(token)
         duration_ms = round((time.monotonic() - started) * 1000, 2)
         response.headers["x-request-id"] = request_id
         if (request.url.path.startswith("/auth/") or session_cookie_name() in request.cookies
@@ -109,14 +117,12 @@ class ObservabilityMiddleware(BaseHTTPMiddleware):
         response.headers["permissions-policy"] = "camera=(), microphone=(), geolocation=()"
         if request.url.scheme == "https":
             response.headers["strict-transport-security"] = "max-age=31536000; includeSubDomains"
-        logger.info(
-            "request_completed",
-            extra={
-                "request_id": request_id,
-                "method": request.method,
-                "path": request.url.path,
-                "status_code": response.status_code,
-                "duration_ms": duration_ms,
-            },
-        )
+        logger.info("%s", json.dumps({
+            "event": "request_completed",
+            "correlation_id": request_id,
+            "method": request.method,
+            "route": getattr(request.scope.get("route"), "path", None),
+            "status_code": response.status_code,
+            "duration_ms": duration_ms,
+        }))
         return response

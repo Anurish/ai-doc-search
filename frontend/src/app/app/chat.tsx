@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import type { ReactNode } from "react";
-import type { ChatMessage, DocumentItem } from "@/lib/types";
+import type { ChatMessage, DocumentItem, ExecutionTrace } from "@/lib/types";
 
 type ScopePickerProps = {
   documents: DocumentItem[];
@@ -60,20 +60,26 @@ export function ScopePicker({ documents, selected, onChange, disabled }: ScopePi
   );
 }
 
-function formatEmphasis(text: string) {
-  return text.split(/(\*\*[^*\n]+\*\*)/g).map((part, i) =>
-    part.startsWith("**") && part.endsWith("**")
-      ? <strong key={i}>{part.slice(2, -2)}</strong>
-      : part,
-  );
+function formatEmphasis(text: string, sources: string[]) {
+  return text.split(/(\*\*[^*\n]+\*\*|\[\d+\])/g).map((part, i) => {
+    if (part.startsWith("**") && part.endsWith("**")) {
+      return <strong key={i}>{part.slice(2, -2)}</strong>;
+    }
+    const match = /^\[(\d+)\]$/.exec(part);
+    const target = match && sources[Number(match[1]) - 1];
+    return target ? <a key={i} href={`#${target}`} onClick={() => {
+      const source = document.getElementById(target);
+      if (source instanceof HTMLDetailsElement) source.open = true;
+    }} aria-label={`Open source ${match[1]}`}>{part}</a> : part;
+  });
 }
 
-function AnswerText({ text }: { text: string }) {
+function AnswerText({ text, sources }: { text: string; sources: string[] }) {
   const blocks: ReactNode[] = [];
   let bullets: string[] = [];
   function flushBullets() {
     if (!bullets.length) return;
-    blocks.push(<ul key={blocks.length}>{bullets.map((line, i) => <li key={i}>{formatEmphasis(line)}</li>)}</ul>);
+    blocks.push(<ul key={blocks.length}>{bullets.map((line, i) => <li key={i}>{formatEmphasis(line, sources)}</li>)}</ul>);
     bullets = [];
   }
   for (const line of text.split(/\r?\n/)) {
@@ -87,12 +93,39 @@ function AnswerText({ text }: { text: string }) {
     if (trimmed) {
       const heading = trimmed.match(/^#{1,6}\s+(.+)$/);
       blocks.push(heading
-        ? <p className="answerHeading" key={blocks.length}>{formatEmphasis(heading[1])}</p>
-        : <p key={blocks.length}>{formatEmphasis(trimmed)}</p>);
+        ? <p className="answerHeading" key={blocks.length}>{formatEmphasis(heading[1], sources)}</p>
+        : <p key={blocks.length}>{formatEmphasis(trimmed, sources)}</p>);
     }
   }
   flushBullets();
   return <div className="answerText">{blocks}</div>;
+}
+
+function ExecutionDetails({ trace, replayed }: { trace: ExecutionTrace; replayed?: boolean }) {
+  const rows = [
+    ["Status", trace.status + (trace.outcome !== trace.status ? ` · ${trace.outcome.replaceAll("_", " ")}` : "")],
+    ["Mode", { basic: "Local Search", semantic: "Semantic search", agent: "Agentic Research" }[trace.mode]],
+    ["Provider and model", [trace.provider, trace.model].filter(Boolean).join(" · ") || "Local"],
+    ["Retrieval", trace.retrieval.join(", ") || "None"],
+    ["Evidence", `${trace.retrieved} retrieved, ${trace.discovered} newly discovered`],
+    ["Corrective attempts", trace.corrective_attempts],
+    ["Verified calculations", trace.calculations],
+    ["Memory", `${trace.recent_questions} recent, ${trace.episodic_questions} episodic · Semantic lookup ${trace.semantic_lookup ? "used" : "unused"}`],
+    ["Checkpoints", replayed ? "Committed result recovered" : trace.checkpoint.replaceAll("_", " ")],
+    ["Citation validation", trace.citations],
+    ["Provider calls", trace.provider_calls],
+    ["Reported tokens", trace.reported_tokens == null ? "Unavailable" : `${trace.reported_tokens} across ${trace.usage_reports} calls`],
+    ["Execution latency", `${trace.latency_ms} ms`],
+    ["Correlation ID", trace.correlation_id],
+  ];
+  return <details className="executionDetails">
+    <summary>Execution details</summary>
+    <dl>{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+    {!!trace.events.length && <ul>{trace.events.map((event, index) =>
+      <li key={index}>{event.label.replaceAll("_", " ")} · {event.status.replaceAll("_", " ")}
+        {event.detail && ` · ${event.detail}`}</li>,
+    )}</ul>}
+  </details>;
 }
 
 export function ChatTurn({ message, documents }: { message: ChatMessage; documents: DocumentItem[] }) {
@@ -110,8 +143,9 @@ export function ChatTurn({ message, documents }: { message: ChatMessage; documen
             message.cloud_requests ? "Local fallback after cloud research" : "Local"}
         </small>
       )}
-      <AnswerText text={message.content} />
-      {(!!message.execution_details?.length || !!message.research_steps?.length || message.cloud_requests != null) && (
+      <AnswerText text={message.content} sources={message.research_mode === "agent"
+        ? message.citations.map((citation) => `source-${citation.id}`) : []} />
+      {message.execution_trace ? <ExecutionDetails trace={message.execution_trace} replayed={message.replayed} /> : (!!message.execution_details?.length || !!message.research_steps?.length || message.cloud_requests != null) && (
         <details className="executionDetails">
           <summary>Execution details</summary>
           <dl>
@@ -135,7 +169,7 @@ export function ChatTurn({ message, documents }: { message: ChatMessage; documen
           {message.citations.map((citation) => {
             const filename = citation.document_name || documents.find((doc) => doc.id === citation.document_id)?.original_filename || "Unavailable document";
             return (
-              <details className="sourceExcerpt" key={citation.id}>
+              <details id={`source-${citation.id}`} className="sourceExcerpt" key={citation.id}>
                 <summary>
                   <span className="fileGlyph" aria-hidden="true" />
                   <span className="sourceFilename">{filename}</span>

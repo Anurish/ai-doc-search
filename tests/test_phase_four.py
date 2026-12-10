@@ -1,7 +1,9 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from time import monotonic, sleep
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -10,6 +12,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from app.api.routes import conversations
 from app.main import app
+from app.research import memory
 from app.research.memory import HISTORY_BUDGET, estimate_tokens, memory_namespace, select_history
 
 
@@ -44,6 +47,40 @@ def test_semantic_namespaces_isolate_owner_workspace_and_conversation():
     baseline = memory_namespace(SimpleNamespace(**values))
     for name in values:
         assert memory_namespace(SimpleNamespace(**{**values, name: uuid4()})) != baseline
+
+
+async def test_semantic_memory_requires_the_turn_preference(monkeypatch):
+    conversation = SimpleNamespace(memory_after=None, **{
+        name: uuid4() for name in ("id", "organization_id", "workspace_id", "owner_id")
+    })
+    rows = [event(i, f"Freight rule {i}") for i in range(4, 0, -1)]
+    session = SimpleNamespace(scalars=AsyncMock(return_value=rows))
+    search = AsyncMock(return_value=[])
+    store = SimpleNamespace(aget=AsyncMock(return_value=True), asearch=search)
+
+    @asynccontextmanager
+    async def open_store(_settings):
+        yield store
+
+    monkeypatch.setattr(memory, "semantic_store", open_store)
+    settings = SimpleNamespace(research_semantic_memory_enabled=True)
+    selected = [uuid4()]
+    lookups = []
+    disabled = await memory.conversation_context(
+        session, conversation, selected, "freight", settings,
+        use_semantic=False, on_semantic_lookup=lambda: lookups.append(True),
+    )
+    assert disabled
+    search.assert_not_awaited()
+    assert lookups == []
+    await memory.conversation_context(
+        session, conversation, selected, "freight", settings,
+        use_semantic=True, on_semantic_lookup=lambda: lookups.append(True),
+    )
+    search.assert_awaited_once_with(
+        memory_namespace(conversation), query="freight", filter={"scope": [str(selected[0])]}, limit=6,
+    )
+    assert lookups == [True]
 
 
 def test_consent_recovery_history_and_isolation(monkeypatch):

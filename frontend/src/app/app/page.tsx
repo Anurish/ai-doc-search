@@ -16,7 +16,17 @@ import type {
 
 type ResearchMode = "basic" | "semantic" | "agent";
 type CloudProvider = "groq" | "gemini";
-type ResearchStatus = { semantic_configured: boolean; cloud_configured: boolean; cloud_providers?: CloudProvider[] };
+type ResearchStatus = {
+  semantic_configured: boolean;
+  cloud_configured: boolean;
+  cloud_providers?: CloudProvider[];
+  semantic_memory_configured?: boolean;
+};
+type PendingApproval = {
+  provider: CloudProvider;
+  expiresAt: string;
+  decide: (decision: "approve" | "decline" | "expired") => void;
+};
 const providerName = (provider: CloudProvider) => provider === "groq" ? "Groq" : "Gemini";
 
 type Tab = "documents" | "chat";
@@ -44,6 +54,10 @@ export default function WorkspacePage() {
   const [sending, setSending] = useState(false);
   const [researchMode, setResearchMode] = useState<ResearchMode>("basic");
   const [cloudConsent, setCloudConsent] = useState(false);
+  const [approval, setApproval] = useState<PendingApproval>();
+  const [progress, setProgress] = useState("");
+  const [semanticMemory, setSemanticMemory] = useState(false);
+  const [memoryNotice, setMemoryNotice] = useState("");
   const [researchStatus, setResearchStatus] = useState<ResearchStatus>();
   const [selectedProvider, setSelectedProvider] = useState<CloudProvider>();
   const primaryProvider = selectedProvider ?? researchStatus?.cloud_providers?.[0] ?? "gemini";
@@ -77,7 +91,7 @@ export default function WorkspacePage() {
     document.status === "uploaded" || document.status === "processing",
   );
   useEffect(() => {
-    if (!organizationId || !workspaceId || !indexingPending) return;
+    if (!organizationId || !workspaceId || !indexingPending || busy) return;
     let active = true;
     let timer: number;
     const poll = async () => {
@@ -92,7 +106,7 @@ export default function WorkspacePage() {
     };
     timer = window.setTimeout(() => { void poll().catch(() => {}); }, 2500);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [organizationId, workspaceId, indexingPending]);
+  }, [organizationId, workspaceId, indexingPending, busy]);
 
   useEffect(() => {
     if (!authLoading && !userId) router.replace("/login");
@@ -300,7 +314,7 @@ export default function WorkspacePage() {
       top: messagesPaneRef.current.scrollHeight,
       behavior: "smooth",
     });
-  }, [loadingMessages, messages, sending]);
+  }, [approval, loadingMessages, messages, progress, sending]);
 
   async function createOrganization(event: FormEvent) {
     event.preventDefault();
@@ -395,6 +409,13 @@ export default function WorkspacePage() {
         `/organizations/${organizationId}/workspaces/${workspaceId}/documents/${document.id}`,
       );
       setDocuments((items) => items.filter((item) => item.id !== document.id));
+      setMessages((items) => items.map((item) =>
+        item.role === "assistant" && (item.document_ids?.includes(document.id) ||
+          item.citations.some((citation) => citation.document_id === document.id))
+          ? { ...item, content: "This answer used evidence that is no longer available.",
+            citations: [], execution_trace: null, execution_details: [], research_steps: [],
+            research_notice: null, research_mode: null, cloud_requests: null }
+          : item));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to delete document");
     } finally {
@@ -412,11 +433,7 @@ export default function WorkspacePage() {
         { title: "New document conversation" },
       );
       setConversations((items) => [conversation, ...items]);
-      setConversationId(conversation.id);
-      setScopeOverride(null);
-      setQuestion("");
-      setLoadingMessages(true);
-      setMessages([]);
+      chooseConversation(conversation.id);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to create conversation");
     } finally {
@@ -437,12 +454,39 @@ export default function WorkspacePage() {
     }
   }
 
+  async function manageConversation(remove: boolean) {
+    if (!conversationId || submissionInProgress.current || busy) return;
+    if (remove && !confirm("Delete this conversation and its research memory?")) return;
+    const id = conversationId;
+    const base = `/organizations/${organizationId}/workspaces/${workspaceId}/conversations/${id}`;
+    setBusy(true);
+    setError("");
+    setMemoryNotice("");
+    try {
+      await api.delete(base + (remove ? "" : "/memory"));
+      if (remove) {
+        setConversations((items) => items.filter((item) => item.id !== id));
+        chooseConversation("");
+      } else {
+        setMemoryNotice("Research memory cleared for this conversation.");
+      }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to update conversation");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const retrySubmission = useRef<{ fingerprint: string; id: string } | null>(null);
 
   async function sendQuestion(event: FormEvent) {
     event.preventDefault();
-    if (submissionInProgress.current || loadingMessages || !userId || !organizationId || !workspaceId || !conversationId || !question.trim()) return;
+    if (submissionInProgress.current || busy || loadingWorkspace || loadingMessages || !userId || !organizationId || !workspaceId || !conversationId || !question.trim()) return;
     const sentQuestion = question.trim();
+    if (searchScope.some((id) => !indexedDocuments.some((doc) => doc.id === id))) {
+      setError("Remove unavailable documents from your selection before sending.");
+      return;
+    }
     const allowCloud = researchStatus?.cloud_configured === true && cloudConsent && researchMode === "agent";
     if (researchMode === "agent" && !allowCloud) {
       setError("Authorize " + providerName(primaryProvider) + " for this question or choose a local mode.");
@@ -451,13 +495,16 @@ export default function WorkspacePage() {
     setCloudConsent(false);
     setQuestion("");
     const submittedConversation = conversationId;
-    const fingerprint = JSON.stringify([conversationId, sentQuestion, researchMode, primaryProvider, [...searchScope].sort()]);
+    const fingerprint = JSON.stringify([conversationId, sentQuestion, researchMode, primaryProvider, [...searchScope].sort(), semanticMemory]);
     const submissionId = retrySubmission.current?.fingerprint === fingerprint
       ? retrySubmission.current.id : crypto.randomUUID();
     submissionInProgress.current = true;
     setPendingQuestion(sentQuestion);
     setSending(true);
     setError("");
+    const correlationId = submissionId;
+    setMemoryNotice("");
+    setProgress(allowCloud ? "Preparing cloud approval…" : "Searching selected documents locally…");
     try {
       const base = `/organizations/${organizationId}/workspaces/${workspaceId}/conversations/${conversationId}`;
       const payload = {
@@ -467,14 +514,44 @@ export default function WorkspacePage() {
         cloud_providers: allowCloud ? [primaryProvider] : [],
         limit: 5,
         document_ids: searchScope,
+        semantic_memory: allowCloud ? semanticMemory : undefined,
         cloud_data_categories: allowCloud ? ["question", "document_evidence", "earlier_questions"] : undefined,
       };
-      const approval = allowCloud
-        ? await api.post<{ approval_id: string }>(base + "/research-approval", payload)
-        : undefined;
+      let approvalId: string | undefined;
+      if (allowCloud) {
+        const challenge = await api.post<{ approval_id: string; expires_at: string }>(
+          base + "/research-approval", payload, correlationId,
+        );
+        setProgress("Waiting for cloud approval…");
+        const decision = await new Promise<"approve" | "decline" | "expired">((resolve) => {
+          const remaining = Math.max(0, Date.parse(challenge.expires_at) - Date.now());
+          const timer = window.setTimeout(() => resolve("expired"), remaining);
+          setApproval({
+            provider: primaryProvider,
+            expiresAt: challenge.expires_at,
+            decide: (decision) => {
+              window.clearTimeout(timer);
+              resolve(decision);
+            },
+          });
+        });
+        setApproval(undefined);
+        if (decision !== "approve") {
+          setQuestion(sentQuestion);
+          if (decision === "decline") {
+            await api.delete(base + "/research-approval/" + submissionId, correlationId);
+            setMemoryNotice("Cloud research declined.");
+          } else {
+            setError("Cloud approval expired. Submit the question again to request fresh approval.");
+          }
+          return;
+        }
+        approvalId = challenge.approval_id;
+        setProgress(`Researching with ${providerName(primaryProvider)}…`);
+      }
       const answer = await api.post<ChatMessage>(base + "/chat", {
-        ...payload, allow_cloud: allowCloud, approval_id: approval?.approval_id,
-      });
+        ...payload, allow_cloud: allowCloud, approval_id: approvalId,
+      }, correlationId);
       retrySubmission.current = null;
       if (conversationIdRef.current !== submittedConversation) return;
       setMessages((items) => items.some((item) => item.id === answer.id || item.position === answer.position) ? items : [
@@ -506,6 +583,8 @@ export default function WorkspacePage() {
       submissionInProgress.current = false;
       setSending(false);
       setPendingQuestion("");
+      setProgress("");
+      setApproval(undefined);
     }
   }
 
@@ -518,6 +597,8 @@ export default function WorkspacePage() {
 
   function chooseOrganization(id: string) {
     setOrganizationId(id);
+    setMemoryNotice("");
+    setSemanticMemory(false);
     setCloudConsent(false);
     setLoadingWorkspace(Boolean(id));
     setWorkspaces([]);
@@ -539,6 +620,8 @@ export default function WorkspacePage() {
 
   function chooseWorkspace(id: string) {
     setWorkspaceId(id);
+    setMemoryNotice("");
+    setSemanticMemory(false);
     setCloudConsent(false);
     setLoadingWorkspace(Boolean(id));
     setDocuments([]);
@@ -559,6 +642,10 @@ export default function WorkspacePage() {
   function chooseConversation(id: string) {
     if (id === conversationId) return;
     setCloudConsent(false);
+    setSemanticMemory(false);
+    setMemoryNotice("");
+    setError("");
+    conversationIdRef.current = id;
     setConversationId(id);
     setLoadingMessages(Boolean(id));
     setMessages([]);
@@ -574,7 +661,8 @@ export default function WorkspacePage() {
   const activeWorkspace = workspaces.find((item) => item.id === workspaceId);
   const inheritedScope = messages.findLast((message) => message.role === "assistant")?.document_ids ?? [];
   const searchScope = scopeOverride ?? inheritedScope;
-  const composerDisabled = !conversationId || loadingWorkspace || loadingMessages || sending;
+  const indexedDocuments = documents.filter((document) => document.status === "completed");
+  const composerDisabled = !conversationId || loadingWorkspace || loadingMessages || sending || busy;
 
   return (
     <main className="workspaceShell">
@@ -601,7 +689,7 @@ export default function WorkspacePage() {
         <div className="sidebarUser">
           <span className="avatar">{user?.display_name?.[0]?.toUpperCase() ?? "U"}</span>
           <div><strong>{user?.display_name}</strong><small>{user?.email}</small></div>
-          <button onClick={() => {
+          <button disabled={sending || busy} onClick={() => {
             logout().then(() => router.replace("/login")).catch(() => {
               setError("Unable to sign out. Try again.");
             });
@@ -674,7 +762,7 @@ export default function WorkspacePage() {
                           onClick={() => reindexDocument(document)} aria-label={`Re-index ${document.original_filename}`} title="Re-index">?</button>
                       )}
                       <button className="iconButton" onClick={() => downloadDocument(document)} title="Download" aria-label={`Download ${document.original_filename}`}>↓</button>
-                      <button className="iconButton danger" onClick={() => deleteDocument(document)} title="Delete" aria-label={`Delete ${document.original_filename}`}>×</button>
+                      <button className="iconButton danger" disabled={busy || sending} onClick={() => deleteDocument(document)} title="Delete" aria-label={`Delete ${document.original_filename}`}>×</button>
                     </article>
                   ))}
                 </div>
@@ -716,7 +804,7 @@ export default function WorkspacePage() {
             <aside className="conversationRail">
               <div className="panelHeader"><h2>Conversations</h2></div>
               <button className="secondaryButton fullButton" onClick={createConversation} disabled={busy || sending || !workspaceId}>+ New conversation</button>
-              <select className="mobileHistory" aria-label="Conversation history" value={conversationId} disabled={sending || loadingWorkspace || !conversations.length} onChange={(event) => chooseConversation(event.target.value)}>
+              <select className="mobileHistory" aria-label="Conversation history" value={conversationId} disabled={busy || sending || loadingWorkspace || !conversations.length} onChange={(event) => chooseConversation(event.target.value)}>
                 {!conversationId && <option value="">Conversation history</option>}
                 {conversations.map((item) => <option key={item.id} value={item.id}>{item.title} · {new Date(item.created_at).toLocaleDateString()}</option>)}
               </select>
@@ -730,7 +818,7 @@ export default function WorkspacePage() {
               />
               <div className="conversationList">
                 {loadingWorkspace ? <p className="mutedState">Loading history…</p> : visibleConversations.map((conversation) => (
-                  <button key={conversation.id} className={conversation.id === conversationId ? "active" : ""} disabled={sending} aria-current={conversation.id === conversationId ? "page" : undefined} onClick={() => chooseConversation(conversation.id)}>
+                  <button key={conversation.id} className={conversation.id === conversationId ? "active" : ""} disabled={busy || sending} aria-current={conversation.id === conversationId ? "page" : undefined} onClick={() => chooseConversation(conversation.id)}>
                     <strong>{conversation.title}</strong><small>{new Date(conversation.created_at).toLocaleDateString()}</small>
                   </button>
                 ))}
@@ -741,7 +829,7 @@ export default function WorkspacePage() {
             <section className="chatPanel">
               <header className="chatToolbar">
                 <h2>Document chat</h2>
-                <ScopePicker documents={documents} selected={searchScope} onChange={(scope) => { setScopeOverride(scope); setCloudConsent(false); }} disabled={composerDisabled} />
+                <ScopePicker documents={indexedDocuments} selected={searchScope} onChange={(scope) => { setScopeOverride(scope); setCloudConsent(false); }} disabled={composerDisabled} />
               </header>
               <details className="researchOptions">
                 <summary>Research options</summary>
@@ -773,6 +861,17 @@ export default function WorkspacePage() {
                   </label>
                   </>
                 )}
+                {researchStatus?.semantic_memory_configured && researchMode === "agent" && (
+                  <label><input type="checkbox" checked={semanticMemory} disabled={composerDisabled}
+                    onChange={(event) => { setSemanticMemory(event.target.checked); setCloudConsent(false); }} />
+                    Use long-term semantic memory for this request
+                  </label>
+                )}
+                <button type="button" className="secondaryButton" disabled={composerDisabled}
+                  onClick={() => manageConversation(false)}>Clear research memory</button>
+                <button type="button" className="secondaryButton" disabled={composerDisabled}
+                  onClick={() => manageConversation(true)}>Delete conversation</button>
+                {memoryNotice && <small role="status">{memoryNotice}</small>}
                 {researchStatus && !researchStatus.cloud_configured && <small>Cloud research unavailable</small>}
                 </div>
               </details>
@@ -783,10 +882,10 @@ export default function WorkspacePage() {
                   <div className="chatEmpty">
                     <span className="brandMark">D</span>
                     <h2>{conversationId ? "Ask your documents" : "Start a conversation"}</h2>
-                    <p>{!conversationId ? "Create a conversation or open one from history." : !documents.length ? "Upload a document to ask questions about it." : "Choose a file above or ask across your workspace."}</p>
-                    {conversationId && documents.length > 0 && (
+                    <p>{!conversationId ? "Create a conversation or open one from history." : !documents.length ? "Upload a document to ask questions about it." : "Select the documents you want to search."}</p>
+                    {conversationId && searchScope.length > 0 && (
                       <div className="promptSuggestions">
-                        {(searchScope.length === 1 ? ["Summarize this document", "What are the main points?"] : ["List the documents in this workspace"]).map((prompt) => (
+                        {(searchScope.length === 1 ? ["Summarize this document", "What are the main points?"] : ["What do the selected documents cover?"]).map((prompt) => (
                           <button key={prompt} type="button" onClick={() => setQuestion(prompt)}>{prompt}</button>
                         ))}
                       </div>
@@ -797,7 +896,18 @@ export default function WorkspacePage() {
                 ) : messages.map((message) => <ChatTurn key={message.id} message={message} documents={documents} />)}
                 {sending && <>
                   <article className="chatMessage user" aria-label="Your question"><p>{pendingQuestion}</p></article>
-                  <div className="thinkingIndicator" role="status"><span className="loadingSpinner small" />Searching your documents…</div>
+                  <div className="thinkingIndicator" role="status">
+                    {!approval && <span className="loadingSpinner small" />}{progress}
+                  </div>
+                  {approval && (
+                    <section aria-label="Cloud approval" className="researchControls">
+                      <p>Allow {providerName(approval.provider)} to receive this question, relevant earlier
+                        questions from the selection, and selected excerpts for this request?</p>
+                      <p>Expires at {new Date(approval.expiresAt).toLocaleTimeString()}.</p>
+                      <button className="primaryButton" onClick={() => approval.decide("approve")}>Approve research</button>
+                      <button className="secondaryButton" onClick={() => approval.decide("decline")}>Decline research</button>
+                    </section>
+                  )}
                 </>}
               </div>
               <form className="chatComposer" ref={composerFormRef} onSubmit={sendQuestion}>

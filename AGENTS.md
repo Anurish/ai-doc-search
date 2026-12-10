@@ -71,3 +71,11 @@ Preserve working functionality throughout development. Keep tests and expected r
 - Bind cloud consent to the current chat submission, an explicitly selected provider and the resolved document IDs. Use the Phase 2 scoped retrieval functions from one LangGraph tool loop.
 - Store only execution progress and counts in PostgreSQL graph checkpoints. Keep provider messages, excerpts, tool queries and approval out of those checkpoints. Require a fresh approved request after an interrupted turn.
 - Use provider-reported quota failures and credentials errors when judging live acceptance. Verify source identities and calculator provenance at the backend boundary. Record tool execution and source discovery in local audit logs without exporting research data to LangSmith.
+
+## Phase 7 frontend and observability decisions
+
+- Freeze the current question, provider, document selection and memory preference before opening the cloud challenge. Let the user approve or decline the pending challenge and handle its expiration before dispatch. Show real browser request stages and keep in-flight execution subject to its existing server time and call limits.
+- Reconcile retries by authenticated conversation and request identity. Lock the conversation and check the original local request fingerprint before reusing a committed result. Revalidate the cited evidence and preserve the committed message identity. Restart interrupted cloud attempts with fresh approval and a clean graph.
+- Use a browser-generated UUID for the logical submission and carry it through HTTP, execution events and the persisted execution summary. Emit structured, content-free application logs, and show provider-reported token counts separately from internal token estimates. Keep hosted tracing outside the research flow.
+- Opt in to configured semantic memory per new browser submission. Clearing memory leaves the conversation timeline visible and excludes pre-clear questions from future context. Withhold deleted evidence from the current view and restored history.
+- Continue the controlled provider exception in Phase 7. Keep Phase 3–6 live findings and the frozen hybrid ordering variation open. Exercise browser workflows through visible controls, and report provider failures separately from offline contracts.

@@ -52,12 +52,15 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   get: <T>(path: string) => request<T>(path, { method: "GET" }),
-  post: <T>(path: string, body?: unknown) =>
+  post: <T>(path: string, body?: unknown, correlationId?: string) =>
     request<T>(path, {
       method: "POST",
+      headers: correlationId ? { "X-Request-ID": correlationId } : undefined,
       body: body instanceof FormData ? body : JSON.stringify(body),
     }),
-  delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
+  delete: <T>(path: string, correlationId?: string) => request<T>(path, {
+    method: "DELETE", headers: correlationId ? { "X-Request-ID": correlationId } : undefined,
+  }),
   download: async (path: string) => {
     const response = await fetch(apiUrl(path), { credentials: "include" });
     if (!response.ok) throw new ApiError("Download failed", response.status);

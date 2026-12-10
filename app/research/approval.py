@@ -44,6 +44,8 @@ def submission(request: ChatRequest):
     # Retain idempotency for existing submissions using the original disclosure.
     if request.cloud_data_categories is not None:
         payload.append(sorted(categories))
+    if request.semantic_memory is not None:
+        payload.append({"semantic_memory": request.semantic_memory})
     digest = sha256(json.dumps(payload, ensure_ascii=False).encode()).hexdigest()
     return provider, documents, categories, digest
 

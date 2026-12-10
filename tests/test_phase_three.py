@@ -31,6 +31,7 @@ async def test_model_selected_tools_and_scope_revalidation():
     identity = str(uuid4())
     calls = []
     approvals = []
+    events = []
 
     async def find(query: str):
         calls.append(query)
@@ -47,7 +48,7 @@ async def test_model_selected_tools_and_scope_revalidation():
             if not calls:
                 return AIMessage(content="", tool_calls=[{
                     "name": "hybrid_search", "args": {"query": "badge"}, "id": "1",
-                }])
+                }], usage_metadata={"input_tokens": 10, "output_tokens": 5, "total_tokens": 15})
             return AIMessage(content=Answer(claims=[
                 Claim(kind="document", text="Bring a badge.", source_ids=[identity]),
             ]).model_dump_json())
@@ -59,7 +60,20 @@ async def test_model_selected_tools_and_scope_revalidation():
         research_token_budget=44000, research_provider_calls=4, research_tool_calls=4,
         research_search_attempts=4, research_context_chars=8500, research_timeout=15,
     )
-    result = await run_research("What should I bring?", Model(), tools, authorize, settings)
+    result = await run_research(
+        "What should I bring?", Model(), tools, authorize, settings, trace_event=events.append,
+    )
+    assert result["observed"]["events"] == events
+    assert result["observed"]["reported_tokens"] == 15
+    assert result["observed"]["usage_reports"] == 1
+    assert result["observed"]["corrective_attempts"] == 0
+    assert [(event["label"], event["status"]) for event in events] == [
+        ("Research provider", "received"), ("hybrid_search", "executed"),
+        ("Research provider", "received"),
+    ]
+    assert events[1]["retrieved"] == events[1]["discovered"] == 1
+    assert identity not in str(events)
+    assert "badge" not in str(events)
     assert result["status"] == "complete"
     assert result["provider_calls"] == 2
     assert len(approvals) == 2

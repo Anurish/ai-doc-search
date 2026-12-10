@@ -49,6 +49,7 @@ test("binds cloud consent to the current question and selection", async ({ page 
   const responsePromise = page.waitForResponse((response) =>
     response.url().endsWith("/chat") && response.request().method() === "POST");
   await page.getByRole("button", { name: "Send question" }).click();
+  await page.getByRole("button", { name: "Approve research" }).click();
   const response = await responsePromise;
   expect(response.request().postDataJSON()).toMatchObject({
     mode: "agent", allow_cloud: true, cloud_providers: ["gemini"], document_ids: [sourceId],
@@ -59,7 +60,7 @@ test("binds cloud consent to the current question and selection", async ({ page 
   await expect(answer).toContainText("lab.txt");
   await expect(answer).not.toContainText("annex.txt");
   await answer.getByText("Execution details").click();
-  await expect(answer.getByText(/hybrid_search|semantic_search|keyword_search/).first()).toBeVisible();
+  await expect(answer.getByText(/hybrid search|semantic search|keyword search/).first()).toBeVisible();
   await expect(consent).not.toBeChecked();
 
   await page.getByRole("button", { name: "New conversation" }).click();
@@ -68,6 +69,7 @@ test("binds cloud consent to the current question and selection", async ({ page 
   await input.fill("Is the archive online?");
   await page.getByRole("checkbox", { name: /Allow Groq/ }).check();
   await page.getByRole("button", { name: "Send question" }).click();
+  await page.getByRole("button", { name: "Approve research" }).click();
   await expect(page.getByLabel("DocuMind answer")).toContainText("could not be completed", {
     timeout: 60_000,
   });

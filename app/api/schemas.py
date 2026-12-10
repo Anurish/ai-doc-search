@@ -126,6 +126,38 @@ class CitationResponse(BaseModel):
     excerpt: str
 
 
+class ExecutionEvent(BaseModel):
+    label: str
+    status: str
+    detail: str | None = None
+    retrieved: int = 0
+    discovered: int = 0
+
+
+class ExecutionTrace(BaseModel):
+    correlation_id: UUID
+    mode: Literal["basic", "semantic", "agent"]
+    provider: str | None = None
+    model: str | None = None
+    status: Literal["complete", "partial", "failed", "blocked"]
+    outcome: str
+    provider_calls: int = 0
+    reported_tokens: int | None = None
+    usage_reports: int = 0
+    latency_ms: int
+    retrieval: list[str]
+    retrieved: int
+    discovered: int
+    corrective_attempts: int = 0
+    calculations: int = 0
+    recent_questions: int = 0
+    episodic_questions: int = 0
+    semantic_lookup: bool = False
+    checkpoint: Literal["unused", "enabled", "clean_restart"]
+    citations: Literal["verified", "none"]
+    events: list[ExecutionEvent]
+
+
 class MessageResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -142,6 +174,8 @@ class MessageResponse(BaseModel):
     research_notice: str | None = None
     research_result: Literal["complete", "partial", "failed", "provider_blocked"] | None = None
     research_steps: list[str] = Field(default_factory=list)
+    execution_trace: ExecutionTrace | None = None
+    replayed: bool = False
     execution_details: list[dict[str, str]] = Field(default_factory=list)
 
 
@@ -158,6 +192,7 @@ class ChatRequest(BaseModel):
     limit: int = Field(default=5, ge=1, le=20)
     document_ids: list[UUID] | None = Field(default=None, max_length=250)
     approval_id: UUID | None = None
+    semantic_memory: bool | None = None
     cloud_data_categories: set[ResearchDataCategory] | None = Field(default=None, max_length=3)
 
 

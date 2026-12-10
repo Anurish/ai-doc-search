@@ -1,7 +1,11 @@
+import json
+import logging
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from time import monotonic
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -9,7 +13,8 @@ from sqlalchemy.orm import selectinload
 from app.api.dependencies import get_current_user
 from app.api.routes.documents import require_workspace_access
 from app.api.schemas import (
-    ChatRequest, ConversationCreate, ConversationResponse, MessageResponse, ResearchApprovalResponse,
+    ChatRequest, ConversationCreate, ConversationResponse, ExecutionTrace, MessageResponse,
+    ResearchApprovalResponse,
 )
 from app.api.routes.retrieval import (
     Scope, Search, Source, scoped_documents, search_documents, validate_citation_sources,
@@ -31,6 +36,7 @@ from app.research.provider_policy import PrivateProviderPayload, protect_provide
 from app.research.providers import configured_providers, provider_model
 from app.research.tools import build_tools
 
+logger = logging.getLogger("uvicorn.error.documind.research")
 router = APIRouter(tags=["conversations"])
 CONVERSATION_PATH = "/organizations/{organization_id}/workspaces/{workspace_id}/conversations/{conversation_id}"
 
@@ -42,6 +48,7 @@ async def research_status() -> dict[str, bool | list[str]]:
         "semantic_configured": LocalEmbeddingProvider().enabled,
         "cloud_configured": bool(providers),
         "cloud_providers": providers,
+        "semantic_memory_configured": get_settings().research_semantic_memory_enabled,
     }
 
 
@@ -182,6 +189,7 @@ def attach_metadata(message: Message, metadata: dict) -> None:
     message.research_steps = metadata.get("steps", [])
     message.cloud_requests = metadata.get("cloud_requests") if message.cloud_provider else None
     message.execution_details = metadata.get("execution_details", [])
+    message.execution_trace = metadata.get("execution_trace")
     message.research_result = research_result(metadata.get("completion")) if message.cloud_provider else None
 
 
@@ -302,6 +310,7 @@ async def chat(
     workspace_id: UUID,
     conversation_id: UUID,
     request: ChatRequest,
+    http_request: Request,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> Message:
@@ -317,7 +326,19 @@ async def chat(
     notice = None
     details = []
     calls = 0
-    correlation_id = str(uuid4())
+    local_request_digest = None
+    correlation_id = http_request.state.correlation_id
+    history = ()
+    semantic_lookup = False
+    checkpoint = "unused"
+    observed = {"events": [], "corrective_attempts": 0, "calculations": 0, "usage_reports": 0}
+
+    def trace_event(event):
+        logger.info("%s", json.dumps({"correlation_id": correlation_id, **event}))
+
+    def record_semantic_lookup():
+        nonlocal semantic_lookup
+        semantic_lookup = True
     consent = None
 
     async def authorize():
@@ -327,6 +348,34 @@ async def chat(
         if provider and provider not in configured_providers(get_settings()):
             raise HTTPException(status_code=403, detail="Cloud permission is unavailable")
         return documents
+
+    async def replay(message_id, audit):
+        message = await session.scalar(select(Message).options(selectinload(Message.citations)).where(
+            Message.id == message_id, Message.conversation_id == conversation_id,
+        ))
+        if message is None or (audit and audit.get("sources", []) != [
+            str(item.chunk_id) for item in message.citations
+        ]):
+            raise HTTPException(409, "Cited evidence changed; submit a new request")
+        documents = await authorize()
+        await validate_citation_sources(session, documents, [
+            Source(source_id=item.chunk_id, document_id=item.document_id,
+                   document_name=item.document_name or "",
+                   page=item.page_number, section=item.section_name, text=item.excerpt, position=0)
+            for item in message.citations
+        ])
+        if audit:
+            attach_metadata(message, audit)
+        message.replayed = True
+        trace_event({"event": "committed_replay", "original_correlation_id":
+                     audit.get("correlation_id") if audit else None})
+        return message
+
+    answer_audits = select(AuditLog.details).where(
+        AuditLog.organization_id == organization_id, AuditLog.workspace_id == workspace_id,
+        AuditLog.user_id == user.id, AuditLog.resource_id == str(conversation_id),
+        AuditLog.action == "chat.answer",
+    )
 
     if request.mode == "agent":
         if not request.allow_cloud:
@@ -358,29 +407,15 @@ async def chat(
             consent = await session.get(ResearchConsent, (conversation.id, request_id), populate_existing=True)
         verify_submission(consent, submission_hash)
         consume_approval(consent, request)
-        documents = await authorize()
         if consent.message_id:
-            message = await session.scalar(select(Message).options(selectinload(Message.citations)).where(
-                Message.id == consent.message_id, Message.conversation_id == conversation.id,
+            audit = await session.scalar(answer_audits.where(
+                AuditLog.details["message_id"].as_string() == str(consent.message_id),
             ))
-            await validate_citation_sources(session, documents, [
-                Source(source_id=item.chunk_id, document_id=item.document_id,
-                       document_name=item.document_name or "", page=item.page_number,
-                       section=item.section_name, text=item.excerpt, position=0)
-                for item in message.citations
-            ])
-            audit = await session.scalar(select(AuditLog.details).where(
-                AuditLog.organization_id == organization_id, AuditLog.workspace_id == workspace_id,
-                AuditLog.user_id == user.id, AuditLog.resource_id == str(conversation_id),
-                AuditLog.action == "chat.answer", AuditLog.details["message_id"].as_string() == str(message.id),
-            ))
-            if audit:
-                if audit.get("sources", []) != [str(item.chunk_id) for item in message.citations]:
-                    raise HTTPException(status_code=409, detail="Cited evidence changed; submit a new request")
-                attach_metadata(message, audit)
+            message = await replay(consent.message_id, audit)
             if request.approval_id is not None:
                 await session.commit()
             return message
+        await authorize()
         if request.approval_id is not None:
             # Consume before any external side effect, including across an application crash.
             await session.commit()
@@ -391,11 +426,20 @@ async def chat(
             if consent.approval_id != request.approval_id or consent.message_id is not None:
                 raise HTTPException(409, "A newer approval or result exists for this request")
             await authorize()
-        history = (await conversation_context(session, conversation, document_ids, question, settings)
-                   if "earlier_questions" in categories else ())
+        if "earlier_questions" in categories:
+            history = await conversation_context(
+                session, conversation, document_ids, question, settings,
+                use_semantic=request.semantic_memory is not False,
+                on_semantic_lookup=record_semantic_lookup,
+            )
         tools = build_tools(organization_id, workspace_id, user, session, scope.document_ids)
         model_name = settings.groq_model if provider == "groq" else settings.gemini_model
-        thread_id = f"{user.id}:{workspace_id}:{conversation_id}:{correlation_id}"
+        prefix = f"{user.id}:{workspace_id}:{conversation_id}:{request_id}:"
+        previous_checkpoint = await session.scalar(text(
+            "SELECT EXISTS (SELECT 1 FROM checkpoints WHERE starts_with(thread_id, :prefix))"
+        ), {"prefix": prefix})
+        checkpoint = "clean_restart" if previous_checkpoint else "enabled"
+        thread_id = prefix + str(uuid4())
         model = provider_model(settings, provider)
         final_model = (
             model.bind(response_format={"type": "json_object"}) if provider == "groq"
@@ -407,11 +451,13 @@ async def chat(
                 json_actions=provider in settings.research_json_providers.split(","),
                 checkpointer=checkpointer, thread_id=thread_id, final_model=final_model,
                 history=history,
+                trace_event=lambda event: trace_event({"event": "research_step", **event}),
             )
         answer = result["answer"]
         evidence = result["evidence"]
         details = result["details"]
         calls = result["provider_calls"]
+        observed.update(result.get("observed", {}))
         completion = result["status"]
         claims = answer.claims if answer else []
         claim_sources = [dict.fromkeys([
@@ -450,6 +496,20 @@ async def chat(
         mode = "agent"
     else:
         mode = "semantic" if request.mode == "semantic" else "basic"
+        if request.request_id is not None:
+            local_request_digest = sha256(json.dumps([
+                question, mode, sorted(set(map(str, scope.document_ids))), request.limit,
+            ]).encode()).hexdigest()
+            await require_conversation(
+                organization_id, workspace_id, conversation_id, user, session, lock=True,
+            )
+            audit = await session.scalar(answer_audits.where(
+                AuditLog.details["local_request_id"].as_string() == str(request.request_id),
+            ))
+            if audit:
+                if audit["local_request_digest"] != local_request_digest:
+                    raise HTTPException(409, "The request ID belongs to a different submission")
+                return await replay(UUID(audit["message_id"]), audit)
         sources = await search_documents(
             organization_id, workspace_id,
             Search(document_ids=scope.document_ids, query=question[:1000],
@@ -458,14 +518,19 @@ async def chat(
         )
         content = "Local search results" if sources else "No matching excerpts in the selected documents."
         completion = "complete"
+        strategy = "semantic" if mode == "semantic" else "hybrid"
+        if scope.document_ids:
+            event = {"label": strategy + "_search", "status": "executed",
+                     "retrieved": len(sources), "discovered": len(sources)}
+            observed["events"].append(event)
+            trace_event({"event": "research_step", **event})
 
     conversation = await require_conversation(
         organization_id, workspace_id, conversation_id, user, session, lock=True,
     )
     if provider or sources:
         documents = await authorize()
-        if provider:
-            await validate_citation_sources(session, documents, sources)
+        await validate_citation_sources(session, documents, sources)
     previous = await session.scalar(
         select(func.max(Message.position)).where(Message.conversation_id == conversation_id)
     )
@@ -494,6 +559,29 @@ async def chat(
     if consent is not None:
         await session.flush()
         consent.message_id = message.id
+    events = observed["events"]
+    outcome = research_result(completion)
+    trace = ExecutionTrace(
+        correlation_id=correlation_id, mode=mode, provider=provider, model=model_name,
+        status="blocked" if outcome == "provider_blocked" else outcome,
+        outcome=completion, provider_calls=calls,
+        reported_tokens=observed.get("reported_tokens") if observed["usage_reports"] else None,
+        usage_reports=observed["usage_reports"],
+        latency_ms=round((monotonic() - http_request.state.started) * 1000),
+        retrieval=list(dict.fromkeys(
+            event["label"].removesuffix("_search") for event in events
+            if event["label"] in {"hybrid_search", "semantic_search", "keyword_search"}
+            and event["status"] != "skipped"
+        )),
+        retrieved=sum(event.get("retrieved", 0) for event in events),
+        discovered=sum(event.get("discovered", 0) for event in events),
+        corrective_attempts=observed["corrective_attempts"], calculations=observed["calculations"],
+        recent_questions=sum(note["type"] == "recent question" for note in history),
+        episodic_questions=sum(note["type"] == "earlier research topic" for note in history),
+        semantic_lookup=semantic_lookup, checkpoint=checkpoint,
+        citations="verified" if sources else "none", events=events,
+    )
+    summary = trace.model_dump(mode="json", exclude={"events"})
     session.add(AuditLog(
         organization_id=organization_id, workspace_id=workspace_id, user_id=user.id,
         action="chat.answer", resource_type="conversation", resource_id=str(conversation_id),
@@ -504,9 +592,14 @@ async def chat(
             "scope": [str(item) for item in scope.document_ids],
             "sources": [str(item.source_id) for item in sources],
             "notice": notice, "execution_details": details, "completion": completion,
+            "execution_trace": trace.model_dump(mode="json"),
+            **({"local_request_id": str(request.request_id), "local_request_digest": local_request_digest}
+               if local_request_digest else {}),
         },
     ))
     await session.commit()
+    trace_event({"event": "research_completed", **summary})
+    message.execution_trace = trace
     message.research_mode = mode
     message.cloud_provider = provider
     message.cloud_requests = calls if provider else None

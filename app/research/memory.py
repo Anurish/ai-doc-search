@@ -103,7 +103,9 @@ def select_history(rows: Sequence[Message], question: str, semantic_ids: Sequenc
     )]
 
 
-async def conversation_context(session, conversation, document_ids, question, settings):
+async def conversation_context(
+    session, conversation, document_ids, question, settings, *, use_semantic=True, on_semantic_lookup=None,
+):
     scoped = select(Message).where(
         Message.conversation_id == conversation.id,
         Message.role == "user",
@@ -113,7 +115,7 @@ async def conversation_context(session, conversation, document_ids, question, se
     )
     rows = list(await session.scalars(scoped.order_by(Message.position.desc()).limit(HISTORY_WINDOW)))
     semantic_ids = []
-    if settings.research_semantic_memory_enabled and len(rows) > RECENT_TURNS:
+    if use_semantic and settings.research_semantic_memory_enabled and len(rows) > RECENT_TURNS:
         namespace = memory_namespace(conversation)
         async with semantic_store(settings) as store:
             for row in rows:
@@ -126,6 +128,8 @@ async def conversation_context(session, conversation, document_ids, question, se
                 namespace, query=question, filter={"scope": sorted(map(str, document_ids))}, limit=6,
             )
             semantic_ids = [hit.key for hit in hits]
+            if on_semantic_lookup:
+                on_semantic_lookup()
         older_ids = {UUID(key) for key in semantic_ids} - {row.id for row in rows}
         if older_ids:
             rows.extend(await session.scalars(scoped.where(Message.id.in_(older_ids))))

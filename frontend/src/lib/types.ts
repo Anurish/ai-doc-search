@@ -45,6 +45,30 @@ export type Conversation = {
   created_at: string;
 };
 
+export type ExecutionTrace = {
+  correlation_id: string;
+  mode: "basic" | "semantic" | "agent";
+  provider: string | null;
+  model: string | null;
+  status: string;
+  outcome: string;
+  provider_calls: number;
+  reported_tokens: number | null;
+  usage_reports: number;
+  latency_ms: number;
+  retrieval: string[];
+  retrieved: number;
+  discovered: number;
+  corrective_attempts: number;
+  calculations: number;
+  recent_questions: number;
+  episodic_questions: number;
+  semantic_lookup: boolean;
+  checkpoint: string;
+  citations: string;
+  events: { label: string; status: string; detail: string | null }[];
+};
+
 export type ChatMessage = {
   id: string;
   role: "user" | "assistant";
@@ -57,6 +81,8 @@ export type ChatMessage = {
   cloud_requests?: number | null;
   research_notice?: string | null;
   research_steps?: string[];
+  execution_trace?: ExecutionTrace | null;
+  replayed?: boolean;
   execution_details?: { label: string; status: string; detail?: string }[];
   document_ids?: string[] | null;
 };

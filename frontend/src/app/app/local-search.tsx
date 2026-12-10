@@ -21,6 +21,8 @@ export function LocalSearch({ path, documents }: { path: string; documents: Docu
   const [preview, setPreview] = useState<Section[]>([]);
   const [previewId, setPreviewId] = useState("");
   const [status, setStatus] = useState("");
+  const [searching, setSearching] = useState(false);
+  const searchInFlight = useRef(false);
   const request = useRef(0);
   const previewRequest = useRef(0);
   const completed = documents.filter((document) => document.status === "completed");
@@ -31,6 +33,9 @@ export function LocalSearch({ path, documents }: { path: string; documents: Docu
 
   async function search(event: FormEvent) {
     event.preventDefault();
+    if (searchInFlight.current || !query.trim() || !searchScope.length) return;
+    searchInFlight.current = true;
+    setSearching(true);
     const current = ++request.current;
     setMatches([]);
     setStatus("Searching locally…");
@@ -46,6 +51,9 @@ export function LocalSearch({ path, documents }: { path: string; documents: Docu
       if (current === request.current) {
         setStatus(error instanceof Error ? error.message : "Local search unavailable.");
       }
+    } finally {
+      searchInFlight.current = false;
+      setSearching(false);
     }
   }
 
@@ -82,8 +90,13 @@ export function LocalSearch({ path, documents }: { path: string; documents: Docu
         </label>
         <p>With no selection, search all completed documents in this workspace.</p>
         <input aria-label="Local search query" value={query} maxLength={1000}
-          onChange={(event) => setQuery(event.target.value)} />
-        <button className="primaryButton" disabled={!query.trim() || !searchScope.length}>
+          onChange={(event) => {
+            request.current++;
+            setQuery(event.target.value);
+            setMatches([]);
+            setStatus("");
+          }} />
+        <button className="primaryButton" disabled={searching || !query.trim() || !searchScope.length}>
           Search locally
         </button>
       </form>

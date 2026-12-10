@@ -38,6 +38,7 @@ test("requires fresh consent when retrying the same durable submission", async (
 
   await consent.check();
   await page.getByRole("button", { name: "Send question" }).click();
+  await page.getByRole("button", { name: "Approve research" }).click();
   await expect(input).toHaveValue(question);
   await expect(consent).not.toBeChecked();
   await page.getByRole("button", { name: "Send question" }).click();
@@ -48,15 +49,14 @@ test("requires fresh consent when retrying the same durable submission", async (
   const responsePending = page.waitForResponse((response) =>
     response.url().endsWith("/chat") && response.request().method() === "POST");
   await page.getByRole("button", { name: "Send question" }).click();
+  await page.getByRole("button", { name: "Approve research" }).click();
   const response = await responsePending;
   expect(response.ok()).toBe(true);
   expect(submitted).toEqual([submitted[0], submitted[0]]);
   await expect(page.getByLabel("DocuMind answer")).toHaveCount(1);
 
-  const memoryUrl = response.url().replace(/\/chat$/, "/memory");
-  const deleted = await page.evaluate(async (url) =>
-    (await fetch(url, { method: "DELETE", credentials: "include" })).status, memoryUrl);
-  expect(deleted).toBe(204);
+  await page.getByRole("button", { name: "Clear research memory" }).click();
+  await expect(page.getByText("Research memory cleared for this conversation.")).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("DocuMind answer")).toHaveCount(1);
 });

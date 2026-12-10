@@ -14,7 +14,7 @@ from app.research.tools import build_tools
 
 
 @pytest.mark.parametrize("change", [{}, {"page": 9}, {"section": "Other"}, {"text": "Changed"},
-                                   {"document_id": uuid4()}, {"source_id": uuid4()}])
+                                   {"document_id": uuid4()}, {"source_id": uuid4()}, {"document_name": "Other.pdf"}])
 async def test_citation_matches_current_authorized_chunk(change):
     document_id, chunk_id = uuid4(), uuid4()
     original = dict(source_id=chunk_id, document_id=document_id, document_name="test.pdf",
@@ -23,12 +23,13 @@ async def test_citation_matches_current_authorized_chunk(change):
                           section_name="Requirements", content=original["text"])
     session = SimpleNamespace(execute=AsyncMock(return_value=[row]))
     source = Source.model_validate(original | change)
+    documents = {document_id: SimpleNamespace(original_filename=original["document_name"])}
     if change:
         with pytest.raises(HTTPException) as error:
-            await validate_citation_sources(session, {document_id: object()}, [source])
+            await validate_citation_sources(session, documents, [source])
         assert error.value.status_code == 409
     else:
-        await validate_citation_sources(session, {document_id: object()}, [source])
+        await validate_citation_sources(session, documents, [source])
 
 
 def test_chained_calculations_cite_original_operands():

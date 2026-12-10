@@ -1,0 +1,108 @@
+{
+  "phase": 7,
+  "branch": "documind-agentic-v3",
+  "recovery_checkpoint": "c7656d9",
+  "provider_exception": {
+    "previous_live_gates_open": [3, 4, 5, 6],
+    "frozen_hybrid_ordering_open": true
+  },
+  "runtime": {
+    "isolated_compose_project": "documind-phase7-verify",
+    "api_and_worker_python_source_sha256": "072f9b2a9adc9f3e0d92baf45f18641f8f7e9c4b77d267c79b60f4152db29459",
+    "source_hashes_match_checkout": true,
+    "api_and_worker_pip_check": "PASS",
+    "frontend_lint": "PASS",
+    "frontend_types": "PASS",
+    "frontend_production_build": "PASS",
+    "frontend_dependency_tree": "PASS"
+  },
+  "backend_regressions": {
+    "status": "PASS",
+    "passed": 47,
+    "duration_seconds": 208.62,
+    "ruff": "PASS",
+    "warning_count": 11,
+    "warnings": "The isolated local JWT key is below the recommended HMAC length."
+  },
+  "browser_production": {
+    "status": "PASS",
+    "passed_workflows": [
+      "Registration, login, logout and session persistence",
+      "Upload, indexing, preview and scoped library search",
+      "Local benefits-to-renewal scope switch, citation opening, persistence, memory clear and deletion",
+      "Lost local response and committed replay",
+      "Cloud decline and browser expiration",
+      "Fresh approval after a lost request",
+      "Concurrent conversations created and used through visible controls",
+      "Pending browser approval and history across an isolated API restart"
+    ],
+    "blocked_live_workflows": [
+      "Phase 3 Gemini scoped temperature answer",
+      "Phase 7 Gemini allowance, carryover, renewal, changed assumptions, multi-document synthesis and unrelated follow-up"
+    ],
+    "live_gemini_reasoning": "BLOCKED",
+    "live_gemini_outcome": "provider_unavailable",
+    "live_gemini_provider_calls": [2, 2],
+    "live_gemini_tokens": null,
+    "live_groq_reasoning": "BLOCKED"
+  },
+  "browser_pgvector": {
+    "status": "PASS",
+    "semantic_lookup_opt_in": true,
+    "semantic_lookup_after_memory_clear": false,
+    "recent_questions_after_memory_clear": 0,
+    "episodic_questions_after_memory_clear": 0
+  },
+  "browser_partial_fixture": {
+    "status": "PASS",
+    "duration_seconds": 22.5,
+    "result": "partial",
+    "verified_inline_citations": 1,
+    "retrieval": ["hybrid"],
+    "discovered": 1,
+    "provider_calls": 3,
+    "fixture_reported_tokens": 30,
+    "live_reasoning_evidence": false
+  },
+  "browser_workflows_passed": 10,
+  "browser_live_workflows_blocked": 2,
+  "trace_audit": {
+    "primary_structured_http_requests": 564,
+    "primary_persisted_traces_compared": 7,
+    "pgvector_persisted_traces_compared": 6,
+    "fixture_persisted_traces_compared": 1,
+    "total_persisted_traces_compared": 14,
+    "trace_mismatches": 0,
+    "current_citations_compared_after_fixture": 3,
+    "citation_mismatches": 0,
+    "exact_configured_credentials_found": 0,
+    "primary_final_http_5xx": 0,
+    "pgvector_http_5xx": 0,
+    "fixture_http_5xx": 0,
+    "production_local_chat_http_sample_ms": [989.41, 750.98, 256.98, 138.25, 494.22, 547.93],
+    "production_local_chat_http_median_ms": 521.08
+  },
+  "frozen_retrieval": {
+    "status": "PASS",
+    "documents": 20,
+    "indexing_seconds": 37.43,
+    "queries": 50,
+    "development_hybrid": {
+      "mrr": 0.9611,
+      "recall_at_5": 1.0,
+      "median_ms": 574.8,
+      "p95_ms": 877.9
+    },
+    "held_out_hybrid": {
+      "mrr": 0.9125,
+      "recall_at_5": 1.0,
+      "median_ms": 567.9,
+      "p95_ms": 1294.4
+    },
+    "known_ordering_difference": {
+      "previous_development_mrr": 0.9667,
+      "recent_staff_relevant_prior_rank": 2,
+      "recent_staff_relevant_current_rank": 3
+    }
+  }
+}

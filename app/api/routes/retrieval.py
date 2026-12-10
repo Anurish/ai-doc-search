@@ -1,3 +1,5 @@
+import json
+import logging
 from uuid import UUID
 
 import httpx
@@ -11,10 +13,12 @@ from app.api.schemas import DocumentResponse
 from app.api.document_access import authorize_document_ids
 from app.api.routes.documents import require_workspace_access
 from app.core.database import get_db_session
+from app.core.middleware import request_correlation
 from app.indexing.hybrid import Strategy, query_points
 from app.models.documents import Document, DocumentChunk, DocumentStatus
 from app.models.identity import User
 
+logger = logging.getLogger("uvicorn.error.documind.retrieval")
 router = APIRouter(
     prefix="/organizations/{organization_id}/workspaces/{workspace_id}", tags=["local retrieval"]
 )
@@ -90,7 +94,8 @@ async def validate_citation_sources(
         if chunk is None or (
             item.document_id, item.page, item.section
         ) != (chunk.document_id, chunk.page_number, chunk.section_name) or not (
-            item.text and chunk.content.startswith(item.text)
+            item.document_name == documents[chunk.document_id].original_filename
+            and item.text and chunk.content.startswith(item.text)
         ):
             raise HTTPException(status_code=409, detail="Cited evidence changed; submit a new request")
 
@@ -107,6 +112,11 @@ async def search_documents(
             min(50, request.limit * 2), page=request.page, section=request.section,
         )
     except (httpx.HTTPError, RuntimeError) as exc:
+        logger.warning("%s", json.dumps({
+            "event": "retrieval_unavailable", "correlation_id": request_correlation.get(),
+            "strategy": request.strategy, "error_type": type(exc).__name__,
+            "upstream_status": exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None,
+        }))
         raise HTTPException(status_code=503, detail="Local search is temporarily unavailable") from exc
     if ranked:
         documents = await scoped_documents(request, organization_id, workspace_id, user, session)

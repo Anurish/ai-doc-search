@@ -202,7 +202,7 @@ def calculation_sources(calculation_ids, calculations):
 
 
 async def run_research(question, model, tools, authorize, settings, *, json_actions=False,
-                       checkpointer=None, thread_id=None, final_model=None, history=()):
+                       checkpointer=None, thread_id=None, final_model=None, history=(), trace_event=None):
     started = monotonic()
     deadline = started + settings.research_timeout
     final_seconds = min(20, settings.research_timeout * .45)
@@ -218,6 +218,14 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
     journal: list[dict[str, str]] = []
     counters = {"provider_calls": 0, "tokens": 0}
     latest: Turn | None = None
+    observed = {"reported_tokens": 0, "usage_reports": 0, "corrective_attempts": 0}
+    events = []
+
+    def record(label, status, detail=None, **counts):
+        event = {"label": label, "status": status, "detail": detail, **counts}
+        events.append(event)
+        if trace_event:
+            trace_event(event)
 
     retried = False
 
@@ -234,6 +242,7 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                 protect_provider_payload(settings, [str(response.content), str(response.tool_calls)])
             except Exception as exc:
                 status = provider_failure(exc)
+                record(stage, status, f"{monotonic() - call_started:.2f} s")
                 journal.append({"label": stage, "status": status,
                                 "detail": f"{monotonic() - call_started:.2f} s"})
                 backoff = retry_delay(exc)
@@ -242,6 +251,11 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                 retried = True
                 await asyncio.sleep(backoff)
             else:
+                usage = (response.usage_metadata or {}).get("total_tokens")
+                if usage is not None:
+                    observed["reported_tokens"] += usage
+                    observed["usage_reports"] += 1
+                record(stage, "received", f"{monotonic() - call_started:.2f} s")
                 journal.append({"label": stage, "status": "received",
                                 "detail": f"{monotonic() - call_started:.2f} s"})
                 return response
@@ -287,6 +301,7 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                                 "detail": "Review did not complete"})
         journal.append({"label": "Grounding review", "status": status,
                         "detail": f"{len(accepted.claims)} of {len(answer.claims)} claims accepted"})
+        record("Grounding review", status, f"{len(accepted.claims)} of {len(answer.claims)} claims accepted")
         return accepted, status
 
     async def decide(state: Turn):
@@ -395,6 +410,7 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
             is_search = isinstance(name, str) and (
                 name.endswith("_search") or name == "read_document_section"
             )
+            invoked = False
             if tool_calls < settings.research_tool_calls and stalled < 2:
                 tool_calls += 1
                 if not isinstance(name, str) or name not in by_name or not isinstance(args, dict):
@@ -423,6 +439,9 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                             searches.append(key)
                         try:
                             async with asyncio.timeout(max(0, research_deadline - monotonic())):
+                                invoked = True
+                                if is_search:
+                                    observed["corrective_attempts"] += int(len(searches) > 1)
                                 result = await invoke_tool(by_name[name], args)
                         except TimeoutError:
                             result = {"error": "Research time reserved for final synthesis"}
@@ -482,6 +501,9 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                 "status": "error" if isinstance(result, dict) and "error" in result else "executed",
                 "detail": f"{new_count} new, {duplicate_count} duplicate, {filtered_count} filtered",
             }
+            record(detail["label"], detail["status"] if invoked else "skipped",
+                   detail["detail"] if is_search else None,
+                   retrieved=new_count + duplicate_count + filtered_count, discovered=new_count)
             if encountered_sources:
                 detail["source_ids"] = ",".join(encountered_sources)
             if getattr(settings, "research_synthetic_traces", False):
@@ -539,5 +561,6 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
         {"label": "Execution", "status": result["status"],
          "detail": f'{result["tokens"]} tokens, {monotonic() - started:.2f} s'},
     ]
+    result["observed"] = {**observed, "events": events, "calculations": len(result["calculations"])}
     return result
 
