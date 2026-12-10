@@ -79,3 +79,11 @@ Preserve working functionality throughout development. Keep tests and expected r
 - Use a browser-generated UUID for the logical submission and carry it through HTTP, execution events and the persisted execution summary. Emit structured, content-free application logs, and show provider-reported token counts separately from internal token estimates. Keep hosted tracing outside the research flow.
 - Opt in to configured semantic memory per new browser submission. Clearing memory leaves the conversation timeline visible and excludes pre-clear questions from future context. Withhold deleted evidence from the current view and restored history.
 - Continue the controlled provider exception in Phase 7. Keep Phase 3–6 live findings and the frozen hybrid ordering variation open. Exercise browser workflows through visible controls, and report provider failures separately from offline contracts.
+
+## Phase 8 evaluation decisions
+
+- Keep development cases, held-out cases and the exact historical regression questions outside the application. Record the application and held-out judgments before the final held-out run. When a held-out finding drives a source change, use fresh independent cases for the next release judgment.
+- Count attempted, blocked, failed, partial, complete and unattempted cases explicitly. Only answers from a real provider are eligible for live semantic review. Keep arithmetic, citation identity, browser and provider-fixture verification distinct from live factual and grounding acceptance.
+- Protect both configured object-store credential components at the existing cloud payload boundary. Verify denial and response redaction against the isolated API.
+- The recurring Phase 2 development MRR difference is explained by Qdrant 1.15.4 returning the recruiting query's equal-score passages in either order. Keep the evaluator and frozen hybrid ranking configuration intact, and report the observed order for the measured run.
+- Continue the controlled provider exception for independent verification and keep unresolved Phase 3–7 live checks open. Phase 8 release acceptance requires held-out factual, conversational, grounding and live completion evidence in addition to the security and browser gates.

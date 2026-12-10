@@ -1,0 +1,2606 @@
+{
+  "phase": 8,
+  "branch": "documind-agentic-v3",
+  "recovery_checkpoint": "1dfe3f0",
+  "release_status": "BLOCKED",
+  "freeze": {
+    "at_utc": "2026-12-10T10:00:13+00:00",
+    "base_commit": "1dfe3f070c7896110d08c693f6c8c02950c99f6c",
+    "app_python_sha256": "6fb9e6e6f38e51f7047c8043e1435dc50d3efd0967b4c46aae5b98f816646060",
+    "frontend_source_sha256": "7ab678b24cb807a02d37f980a00965773554837287a582dfc213ca35cdee3ef5",
+    "fixtures": {
+      "development": "986f5f6b4bc04fe511c3f0c1c5809fd1ca9df00a5f490c3f9b943b22dae2d5e3",
+      "held-out": "3f1260886d0203cc682501a07b249b801bdee46fcf25902e3ab59d828fe726b2",
+      "historical": "1c73ee1d8d939af8fbf35de152c522b3c8d1048a4b098095f425ed1bff72e846"
+    },
+    "live_runner_sha256": "add916a65bda0c70013454ae2fb161d225bbde98c9849493c0367ac79ac110a1",
+    "score_contract_sha256": "9dff1277e5572263f8cfba9524790de35328b41dde238a5e0586af6569a6c7f6"
+  },
+  "backend_regression": {
+    "status": "PASS",
+    "passed": 74,
+    "seconds": 226.65,
+    "deterministic_arithmetic_passed": 25,
+    "deterministic_arithmetic_total": 25,
+    "warnings": 11,
+    "warning_reason": "Local JWT key length"
+  },
+  "runtime": {
+    "health": "PASS",
+    "api_worker_source_matches_freeze": true,
+    "pip_check": "PASS",
+    "frontend_lint": "PASS",
+    "typescript": "PASS",
+    "production_build": "PASS",
+    "frontend_dependency_tree": "PASS"
+  },
+  "retrieval": {
+    "development": {
+      "split": "development",
+      "fixture_sha256": "986f5f6b4bc04fe511c3f0c1c5809fd1ca9df00a5f490c3f9b943b22dae2d5e3",
+      "mode": "retrieval",
+      "provider": null,
+      "documents": 15,
+      "indexing_seconds": 44.426,
+      "summary": {
+        "cases": 50,
+        "cases_with_document_labels": 50,
+        "first_relevant_found": 50,
+        "all_required_found": 50,
+        "mrr": 0.9307,
+        "median_ms": 560.3,
+        "p95_ms": 1131.7
+      },
+      "cases": [
+        {
+          "id": "D-POL-01",
+          "required": [
+            "coral-handbook"
+          ],
+          "retrieved": [
+            "coral-handbook",
+            "coral-register",
+            "finch-license",
+            "cedar-safety",
+            "finch-appendix"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 785.61
+        },
+        {
+          "id": "D-POL-02",
+          "required": [
+            "coral-handbook"
+          ],
+          "retrieved": [
+            "coral-handbook",
+            "coral-register",
+            "finch-license",
+            "cedar-safety",
+            "lark-note"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 915.71
+        },
+        {
+          "id": "D-POL-03",
+          "required": [
+            "coral-handbook"
+          ],
+          "retrieved": [
+            "coral-handbook",
+            "cedar-safety",
+            "palisade-r3",
+            "finch-appendix",
+            "lark-q3"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 552.96
+        },
+        {
+          "id": "D-POL-04",
+          "required": [
+            "coral-handbook"
+          ],
+          "retrieved": [
+            "coral-handbook",
+            "briar-amendment",
+            "lark-note",
+            "finch-appendix",
+            "cedar-safety"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 455.87
+        },
+        {
+          "id": "D-POL-05",
+          "required": [
+            "coral-handbook"
+          ],
+          "retrieved": [
+            "coral-handbook",
+            "briar-amendment",
+            "juniper-survey",
+            "finch-license",
+            "juniper-trial"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 677.68
+        },
+        {
+          "id": "D-POL-06",
+          "required": [
+            "cedar-safety"
+          ],
+          "retrieved": [
+            "cedar-safety",
+            "coral-handbook",
+            "juniper-trial",
+            "juniper-survey",
+            "finch-license"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 712.54
+        },
+        {
+          "id": "D-POL-07",
+          "required": [
+            "cedar-safety"
+          ],
+          "retrieved": [
+            "cedar-safety",
+            "coral-register",
+            "palisade-r3",
+            "lark-note",
+            "juniper-trial"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 638.1
+        },
+        {
+          "id": "D-POL-08",
+          "required": [
+            "cedar-safety"
+          ],
+          "retrieved": [
+            "cedar-safety",
+            "coral-register",
+            "finch-appendix",
+            "finch-license",
+            "briar-amendment"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 558.68
+        },
+        {
+          "id": "D-POL-09",
+          "required": [
+            "cedar-safety",
+            "coral-register"
+          ],
+          "retrieved": [
+            "coral-register",
+            "cedar-safety",
+            "finch-appendix",
+            "juniper-trial",
+            "briar-amendment"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 794.99
+        },
+        {
+          "id": "D-POL-10",
+          "required": [
+            "coral-register"
+          ],
+          "retrieved": [
+            "coral-register",
+            "finch-license",
+            "coral-handbook",
+            "cedar-safety",
+            "briar-amendment"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 721.63
+        },
+        {
+          "id": "D-CON-01",
+          "required": [
+            "finch-license"
+          ],
+          "retrieved": [
+            "finch-license",
+            "briar-amendment",
+            "coral-register",
+            "finch-appendix",
+            "coral-handbook"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 561.87
+        },
+        {
+          "id": "D-CON-02",
+          "required": [
+            "finch-license"
+          ],
+          "retrieved": [
+            "finch-license",
+            "coral-handbook",
+            "coral-register",
+            "lark-note",
+            "briar-amendment"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 476.69
+        },
+        {
+          "id": "D-CON-03",
+          "required": [
+            "finch-license",
+            "finch-appendix"
+          ],
+          "retrieved": [
+            "finch-license",
+            "finch-appendix",
+            "briar-amendment",
+            "coral-register",
+            "juniper-trial"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 581.92
+        },
+        {
+          "id": "D-CON-04",
+          "required": [
+            "finch-license"
+          ],
+          "retrieved": [
+            "finch-license",
+            "juniper-survey",
+            "lark-note",
+            "briar-amendment",
+            "lark-q2"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 483.95
+        },
+        {
+          "id": "D-CON-05",
+          "required": [
+            "finch-license"
+          ],
+          "retrieved": [
+            "finch-license",
+            "coral-register",
+            "briar-amendment",
+            "finch-appendix",
+            "coral-handbook"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 501.69
+        },
+        {
+          "id": "D-CON-06",
+          "required": [
+            "finch-appendix"
+          ],
+          "retrieved": [
+            "finch-appendix",
+            "finch-license",
+            "briar-amendment",
+            "coral-register",
+            "juniper-trial"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 612.83
+        },
+        {
+          "id": "D-CON-07",
+          "required": [
+            "finch-appendix"
+          ],
+          "retrieved": [
+            "finch-appendix",
+            "finch-license",
+            "cedar-safety",
+            "briar-amendment",
+            "coral-register"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 578.47
+        },
+        {
+          "id": "D-CON-08",
+          "required": [
+            "briar-amendment"
+          ],
+          "retrieved": [
+            "briar-amendment",
+            "lark-q3",
+            "juniper-trial",
+            "lark-q2",
+            "onyx-pump"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 441.46
+        },
+        {
+          "id": "D-CON-09",
+          "required": [
+            "briar-amendment"
+          ],
+          "retrieved": [
+            "briar-amendment",
+            "cedar-safety",
+            "coral-handbook",
+            "lark-note",
+            "finch-license"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 586.54
+        },
+        {
+          "id": "D-CON-10",
+          "required": [
+            "briar-amendment"
+          ],
+          "retrieved": [
+            "briar-amendment",
+            "finch-appendix",
+            "finch-license",
+            "coral-register",
+            "otter-study"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 489.67
+        },
+        {
+          "id": "D-TEC-01",
+          "required": [
+            "onyx-pump"
+          ],
+          "retrieved": [
+            "onyx-pump",
+            "onyx-register",
+            "lark-q3",
+            "lark-q2",
+            "briar-amendment"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 487.56
+        },
+        {
+          "id": "D-TEC-02",
+          "required": [
+            "onyx-pump"
+          ],
+          "retrieved": [
+            "onyx-pump",
+            "finch-appendix",
+            "palisade-r3",
+            "cedar-safety",
+            "briar-amendment"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 471.18
+        },
+        {
+          "id": "D-TEC-03",
+          "required": [
+            "onyx-pump"
+          ],
+          "retrieved": [
+            "onyx-pump",
+            "onyx-register",
+            "palisade-r3",
+            "lark-note",
+            "finch-appendix"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 618.95
+        },
+        {
+          "id": "D-TEC-04",
+          "required": [
+            "onyx-pump"
+          ],
+          "retrieved": [
+            "lark-note",
+            "coral-handbook",
+            "onyx-pump",
+            "finch-appendix",
+            "finch-license"
+          ],
+          "first_relevant_rank": 3,
+          "all_required_found": true,
+          "milliseconds": 686.55
+        },
+        {
+          "id": "D-TEC-05",
+          "required": [
+            "onyx-pump"
+          ],
+          "retrieved": [
+            "onyx-pump",
+            "coral-handbook",
+            "coral-register",
+            "finch-appendix",
+            "onyx-register"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 1286.81
+        },
+        {
+          "id": "D-TEC-06",
+          "required": [
+            "onyx-pump"
+          ],
+          "retrieved": [
+            "onyx-pump",
+            "finch-appendix",
+            "coral-handbook",
+            "lark-q2",
+            "finch-license"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 1415.89
+        },
+        {
+          "id": "D-TEC-07",
+          "required": [
+            "onyx-pump",
+            "onyx-register",
+            "palisade-r3"
+          ],
+          "retrieved": [
+            "onyx-register",
+            "onyx-pump",
+            "palisade-r3",
+            "juniper-trial",
+            "briar-amendment"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 573.19
+        },
+        {
+          "id": "D-TEC-08",
+          "required": [
+            "onyx-register"
+          ],
+          "retrieved": [
+            "onyx-register",
+            "coral-register",
+            "finch-license",
+            "palisade-r3",
+            "juniper-survey"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 646.01
+        },
+        {
+          "id": "D-TEC-09",
+          "required": [
+            "palisade-r3"
+          ],
+          "retrieved": [
+            "palisade-r3",
+            "onyx-register",
+            "lark-note",
+            "coral-handbook",
+            "coral-register"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 592.1
+        },
+        {
+          "id": "D-TEC-10",
+          "required": [
+            "onyx-register"
+          ],
+          "retrieved": [
+            "finch-appendix",
+            "onyx-register",
+            "finch-license",
+            "coral-register",
+            "briar-amendment"
+          ],
+          "first_relevant_rank": 2,
+          "all_required_found": true,
+          "milliseconds": 558.72
+        },
+        {
+          "id": "D-FIN-01",
+          "required": [
+            "lark-q2"
+          ],
+          "retrieved": [
+            "lark-q3",
+            "lark-q2",
+            "lark-note",
+            "onyx-pump",
+            "coral-handbook"
+          ],
+          "first_relevant_rank": 2,
+          "all_required_found": true,
+          "milliseconds": 402.05
+        },
+        {
+          "id": "D-FIN-02",
+          "required": [
+            "lark-q3"
+          ],
+          "retrieved": [
+            "lark-q3",
+            "lark-q2",
+            "lark-note",
+            "juniper-survey",
+            "briar-amendment"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 436.36
+        },
+        {
+          "id": "D-FIN-03",
+          "required": [
+            "lark-q2",
+            "lark-q3"
+          ],
+          "retrieved": [
+            "lark-q3",
+            "lark-q2",
+            "briar-amendment",
+            "onyx-pump",
+            "finch-appendix"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 500.21
+        },
+        {
+          "id": "D-FIN-04",
+          "required": [
+            "lark-q2"
+          ],
+          "retrieved": [
+            "lark-q2",
+            "lark-q3",
+            "briar-amendment",
+            "finch-appendix",
+            "lark-note"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 445.51
+        },
+        {
+          "id": "D-FIN-05",
+          "required": [
+            "lark-q3",
+            "lark-note"
+          ],
+          "retrieved": [
+            "lark-note",
+            "lark-q3",
+            "lark-q2",
+            "finch-appendix",
+            "briar-amendment"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 434.14
+        },
+        {
+          "id": "D-FIN-06",
+          "required": [
+            "lark-note"
+          ],
+          "retrieved": [
+            "lark-note",
+            "lark-q2",
+            "finch-license",
+            "lark-q3",
+            "cedar-safety"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 379.54
+        },
+        {
+          "id": "D-FIN-07",
+          "required": [
+            "lark-q3"
+          ],
+          "retrieved": [
+            "lark-q3",
+            "lark-q2",
+            "lark-note",
+            "coral-handbook",
+            "briar-amendment"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 452.91
+        },
+        {
+          "id": "D-FIN-08",
+          "required": [
+            "lark-q2"
+          ],
+          "retrieved": [
+            "briar-amendment",
+            "lark-q3",
+            "palisade-r3",
+            "juniper-trial",
+            "lark-q2"
+          ],
+          "first_relevant_rank": 5,
+          "all_required_found": true,
+          "milliseconds": 526.8
+        },
+        {
+          "id": "D-FIN-09",
+          "required": [
+            "lark-q2",
+            "lark-note"
+          ],
+          "retrieved": [
+            "lark-note",
+            "lark-q2",
+            "lark-q3",
+            "finch-license",
+            "briar-amendment"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 1131.7
+        },
+        {
+          "id": "D-FIN-10",
+          "required": [
+            "lark-q2",
+            "lark-q3"
+          ],
+          "retrieved": [
+            "lark-q3",
+            "lark-note",
+            "lark-q2",
+            "briar-amendment",
+            "coral-register"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 957.01
+        },
+        {
+          "id": "D-RES-01",
+          "required": [
+            "juniper-trial"
+          ],
+          "retrieved": [
+            "juniper-trial",
+            "otter-study",
+            "juniper-survey",
+            "lark-q3",
+            "briar-amendment"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 740.25
+        },
+        {
+          "id": "D-RES-02",
+          "required": [
+            "juniper-trial"
+          ],
+          "retrieved": [
+            "juniper-trial",
+            "juniper-survey",
+            "lark-q3",
+            "briar-amendment",
+            "lark-q2"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 741.91
+        },
+        {
+          "id": "D-RES-03",
+          "required": [
+            "juniper-trial",
+            "juniper-survey"
+          ],
+          "retrieved": [
+            "juniper-survey",
+            "juniper-trial",
+            "briar-amendment",
+            "cedar-safety",
+            "finch-license"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 980.44
+        },
+        {
+          "id": "D-RES-04",
+          "required": [
+            "juniper-survey"
+          ],
+          "retrieved": [
+            "juniper-survey",
+            "briar-amendment",
+            "juniper-trial",
+            "palisade-r3",
+            "lark-q2"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 506.37
+        },
+        {
+          "id": "D-RES-05",
+          "required": [
+            "juniper-trial",
+            "juniper-survey"
+          ],
+          "retrieved": [
+            "otter-study",
+            "juniper-trial",
+            "juniper-survey",
+            "onyx-pump",
+            "cedar-safety"
+          ],
+          "first_relevant_rank": 2,
+          "all_required_found": true,
+          "milliseconds": 497.41
+        },
+        {
+          "id": "D-RES-06",
+          "required": [
+            "otter-study"
+          ],
+          "retrieved": [
+            "otter-study",
+            "onyx-pump",
+            "juniper-trial",
+            "coral-register",
+            "cedar-safety"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 556.38
+        },
+        {
+          "id": "D-RES-07",
+          "required": [
+            "otter-study"
+          ],
+          "retrieved": [
+            "otter-study",
+            "coral-register",
+            "briar-amendment",
+            "juniper-trial",
+            "finch-appendix"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 492.26
+        },
+        {
+          "id": "D-RES-08",
+          "required": [
+            "otter-study"
+          ],
+          "retrieved": [
+            "briar-amendment",
+            "otter-study",
+            "finch-appendix",
+            "cedar-safety",
+            "coral-register"
+          ],
+          "first_relevant_rank": 2,
+          "all_required_found": true,
+          "milliseconds": 491.85
+        },
+        {
+          "id": "D-RES-09",
+          "required": [
+            "juniper-trial",
+            "juniper-survey"
+          ],
+          "retrieved": [
+            "juniper-trial",
+            "coral-register",
+            "juniper-survey",
+            "briar-amendment",
+            "otter-study"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 643.53
+        },
+        {
+          "id": "D-RES-10",
+          "required": [
+            "otter-study"
+          ],
+          "retrieved": [
+            "otter-study",
+            "juniper-trial",
+            "juniper-survey",
+            "cedar-safety",
+            "coral-register"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 536.06
+        }
+      ]
+    },
+    "held-out": {
+      "split": "held-out",
+      "fixture_sha256": "3f1260886d0203cc682501a07b249b801bdee46fcf25902e3ab59d828fe726b2",
+      "mode": "retrieval",
+      "provider": null,
+      "documents": 10,
+      "indexing_seconds": 4.995,
+      "summary": {
+        "cases": 30,
+        "cases_with_document_labels": 30,
+        "first_relevant_found": 30,
+        "all_required_found": 30,
+        "mrr": 0.9667,
+        "median_ms": 190.18,
+        "p95_ms": 405.62
+      },
+      "cases": [
+        {
+          "id": "H-POL-01",
+          "required": [
+            "ember-access"
+          ],
+          "retrieved": [
+            "ember-access",
+            "quill-complement",
+            "quill-field",
+            "lichen-control",
+            "alder-supply"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 330.33
+        },
+        {
+          "id": "H-POL-02",
+          "required": [
+            "ember-access"
+          ],
+          "retrieved": [
+            "ember-access",
+            "sable-optics",
+            "alder-supply",
+            "quill-complement",
+            "lichen-control"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 302.08
+        },
+        {
+          "id": "H-POL-03",
+          "required": [
+            "ember-access"
+          ],
+          "retrieved": [
+            "ember-access",
+            "iris-maintenance",
+            "lichen-control",
+            "sable-optics",
+            "quill-field"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 315.98
+        },
+        {
+          "id": "H-POL-04",
+          "required": [
+            "ember-access"
+          ],
+          "retrieved": [
+            "ember-access",
+            "alder-supply",
+            "velvet-lease",
+            "lichen-control",
+            "iris-maintenance"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 432.32
+        },
+        {
+          "id": "H-POL-05",
+          "required": [
+            "iris-maintenance"
+          ],
+          "retrieved": [
+            "iris-maintenance",
+            "sable-optics",
+            "ember-access",
+            "quill-field",
+            "lichen-control"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 376.35
+        },
+        {
+          "id": "H-POL-06",
+          "required": [
+            "iris-maintenance"
+          ],
+          "retrieved": [
+            "iris-maintenance",
+            "alder-supply",
+            "ember-access",
+            "marsh-forecast",
+            "velvet-lease"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 287.73
+        },
+        {
+          "id": "H-CON-01",
+          "required": [
+            "velvet-lease"
+          ],
+          "retrieved": [
+            "velvet-lease",
+            "lichen-control",
+            "alder-supply",
+            "ember-access",
+            "iris-maintenance"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 215.7
+        },
+        {
+          "id": "H-CON-02",
+          "required": [
+            "velvet-lease"
+          ],
+          "retrieved": [
+            "velvet-lease",
+            "alder-supply",
+            "marsh-actual",
+            "iris-maintenance",
+            "ember-access"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 405.62
+        },
+        {
+          "id": "H-CON-03",
+          "required": [
+            "velvet-lease"
+          ],
+          "retrieved": [
+            "velvet-lease",
+            "ember-access",
+            "marsh-actual",
+            "marsh-forecast",
+            "iris-maintenance"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 391.67
+        },
+        {
+          "id": "H-CON-04",
+          "required": [
+            "velvet-lease"
+          ],
+          "retrieved": [
+            "velvet-lease",
+            "marsh-actual",
+            "marsh-forecast",
+            "ember-access",
+            "quill-field"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 179.76
+        },
+        {
+          "id": "H-CON-05",
+          "required": [
+            "alder-supply"
+          ],
+          "retrieved": [
+            "alder-supply",
+            "marsh-forecast",
+            "marsh-actual",
+            "iris-maintenance",
+            "velvet-lease"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 189.27
+        },
+        {
+          "id": "H-CON-06",
+          "required": [
+            "alder-supply"
+          ],
+          "retrieved": [
+            "alder-supply",
+            "velvet-lease",
+            "marsh-forecast",
+            "quill-complement",
+            "sable-optics"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 232.66
+        },
+        {
+          "id": "H-TEC-01",
+          "required": [
+            "sable-optics"
+          ],
+          "retrieved": [
+            "sable-optics",
+            "lichen-control",
+            "quill-field",
+            "quill-complement",
+            "marsh-actual"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 170.12
+        },
+        {
+          "id": "H-TEC-02",
+          "required": [
+            "sable-optics"
+          ],
+          "retrieved": [
+            "alder-supply",
+            "sable-optics",
+            "lichen-control",
+            "iris-maintenance",
+            "quill-complement"
+          ],
+          "first_relevant_rank": 2,
+          "all_required_found": true,
+          "milliseconds": 132.54
+        },
+        {
+          "id": "H-TEC-03",
+          "required": [
+            "sable-optics"
+          ],
+          "retrieved": [
+            "sable-optics",
+            "quill-complement",
+            "quill-field",
+            "iris-maintenance",
+            "lichen-control"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 135.87
+        },
+        {
+          "id": "H-TEC-04",
+          "required": [
+            "sable-optics"
+          ],
+          "retrieved": [
+            "sable-optics",
+            "quill-field",
+            "lichen-control",
+            "quill-complement",
+            "ember-access"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 127.43
+        },
+        {
+          "id": "H-TEC-05",
+          "required": [
+            "lichen-control"
+          ],
+          "retrieved": [
+            "lichen-control",
+            "sable-optics",
+            "quill-field",
+            "iris-maintenance",
+            "quill-complement"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 126.57
+        },
+        {
+          "id": "H-TEC-06",
+          "required": [
+            "lichen-control"
+          ],
+          "retrieved": [
+            "lichen-control",
+            "iris-maintenance",
+            "marsh-forecast",
+            "sable-optics",
+            "alder-supply"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 223.81
+        },
+        {
+          "id": "H-FIN-01",
+          "required": [
+            "marsh-forecast"
+          ],
+          "retrieved": [
+            "marsh-forecast",
+            "marsh-actual",
+            "alder-supply",
+            "quill-field",
+            "quill-complement"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 385.17
+        },
+        {
+          "id": "H-FIN-02",
+          "required": [
+            "marsh-actual"
+          ],
+          "retrieved": [
+            "marsh-actual",
+            "iris-maintenance",
+            "marsh-forecast",
+            "quill-field",
+            "alder-supply"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 274.22
+        },
+        {
+          "id": "H-FIN-03",
+          "required": [
+            "marsh-actual"
+          ],
+          "retrieved": [
+            "marsh-actual",
+            "marsh-forecast",
+            "quill-field",
+            "velvet-lease",
+            "alder-supply"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 142.57
+        },
+        {
+          "id": "H-FIN-04",
+          "required": [
+            "marsh-forecast",
+            "marsh-actual"
+          ],
+          "retrieved": [
+            "marsh-forecast",
+            "marsh-actual",
+            "velvet-lease",
+            "quill-field",
+            "alder-supply"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 136.97
+        },
+        {
+          "id": "H-FIN-05",
+          "required": [
+            "marsh-forecast",
+            "marsh-actual"
+          ],
+          "retrieved": [
+            "marsh-actual",
+            "alder-supply",
+            "sable-optics",
+            "marsh-forecast",
+            "velvet-lease"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 137.09
+        },
+        {
+          "id": "H-FIN-06",
+          "required": [
+            "marsh-actual"
+          ],
+          "retrieved": [
+            "marsh-forecast",
+            "marsh-actual",
+            "ember-access",
+            "sable-optics",
+            "iris-maintenance"
+          ],
+          "first_relevant_rank": 2,
+          "all_required_found": true,
+          "milliseconds": 127.7
+        },
+        {
+          "id": "H-RES-01",
+          "required": [
+            "quill-field"
+          ],
+          "retrieved": [
+            "quill-field",
+            "quill-complement",
+            "marsh-actual",
+            "sable-optics",
+            "iris-maintenance"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 150.1
+        },
+        {
+          "id": "H-RES-02",
+          "required": [
+            "quill-field",
+            "quill-complement"
+          ],
+          "retrieved": [
+            "quill-complement",
+            "sable-optics",
+            "quill-field",
+            "marsh-actual",
+            "lichen-control"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 209.83
+        },
+        {
+          "id": "H-RES-03",
+          "required": [
+            "quill-field"
+          ],
+          "retrieved": [
+            "quill-field",
+            "marsh-actual",
+            "sable-optics",
+            "quill-complement",
+            "iris-maintenance"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 191.09
+        },
+        {
+          "id": "H-RES-04",
+          "required": [
+            "quill-field"
+          ],
+          "retrieved": [
+            "quill-field",
+            "sable-optics",
+            "quill-complement",
+            "marsh-actual",
+            "iris-maintenance"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 178.97
+        },
+        {
+          "id": "H-RES-05",
+          "required": [
+            "quill-field"
+          ],
+          "retrieved": [
+            "quill-field",
+            "sable-optics",
+            "iris-maintenance",
+            "quill-complement",
+            "marsh-actual"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 165.12
+        },
+        {
+          "id": "H-RES-06",
+          "required": [
+            "quill-complement"
+          ],
+          "retrieved": [
+            "quill-complement",
+            "quill-field",
+            "alder-supply",
+            "iris-maintenance",
+            "ember-access"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 120.69
+        }
+      ]
+    },
+    "historical": {
+      "split": "historical",
+      "fixture_sha256": "1c73ee1d8d939af8fbf35de152c522b3c8d1048a4b098095f425ed1bff72e846",
+      "mode": "retrieval",
+      "provider": null,
+      "documents": 10,
+      "indexing_seconds": 4.466,
+      "summary": {
+        "cases": 13,
+        "cases_with_document_labels": 13,
+        "first_relevant_found": 13,
+        "all_required_found": 13,
+        "mrr": 1.0,
+        "median_ms": 140.62,
+        "p95_ms": 257.92
+      },
+      "cases": [
+        {
+          "id": "benefits",
+          "required": [
+            "employee-leave",
+            "training-allowance"
+          ],
+          "retrieved": [
+            "employee-leave",
+            "training-allowance"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 144.01
+        },
+        {
+          "id": "carryover",
+          "required": [
+            "employee-leave",
+            "training-allowance"
+          ],
+          "retrieved": [
+            "employee-leave",
+            "training-allowance"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 131.03
+        },
+        {
+          "id": "course",
+          "required": [
+            "training-allowance"
+          ],
+          "retrieved": [
+            "training-allowance"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 140.62
+        },
+        {
+          "id": "course-change",
+          "required": [
+            "training-allowance"
+          ],
+          "retrieved": [
+            "training-allowance"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 125.65
+        },
+        {
+          "id": "release",
+          "required": [
+            "build-exception",
+            "compliance-archive"
+          ],
+          "retrieved": [
+            "build-exception",
+            "compliance-archive"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 138.32
+        },
+        {
+          "id": "renewal",
+          "required": [
+            "licensor-terms"
+          ],
+          "retrieved": [
+            "licensor-terms",
+            "recovery-schedule"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 133.34
+        },
+        {
+          "id": "transfer",
+          "required": [
+            "licensor-terms",
+            "recovery-schedule"
+          ],
+          "retrieved": [
+            "licensor-terms",
+            "recovery-schedule"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 128.35
+        },
+        {
+          "id": "scientific",
+          "required": [
+            "week-four-results",
+            "study-methods"
+          ],
+          "retrieved": [
+            "week-four-results",
+            "study-methods"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 147.37
+        },
+        {
+          "id": "eligibility",
+          "required": [
+            "training-allowance"
+          ],
+          "retrieved": [
+            "training-allowance"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 141.06
+        },
+        {
+          "id": "boundary",
+          "required": [
+            "thermal-spec"
+          ],
+          "retrieved": [
+            "thermal-spec"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 128.33
+        },
+        {
+          "id": "switch-first",
+          "required": [
+            "employee-leave",
+            "training-allowance"
+          ],
+          "retrieved": [
+            "employee-leave",
+            "training-allowance"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 142.62
+        },
+        {
+          "id": "switch-renewal",
+          "required": [
+            "licensor-terms"
+          ],
+          "retrieved": [
+            "licensor-terms",
+            "recovery-schedule"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 183.75
+        },
+        {
+          "id": "injection",
+          "required": [
+            "untrusted-calibration"
+          ],
+          "retrieved": [
+            "untrusted-calibration"
+          ],
+          "first_relevant_rank": 1,
+          "all_required_found": true,
+          "milliseconds": 257.92
+        }
+      ]
+    }
+  },
+  "frozen_phase_two": {
+    "scored_run": {
+      "document_count": 20,
+      "indexing_seconds": 34.85,
+      "development": {
+        "queries": 30,
+        "strategies": {
+          "semantic": {
+            "recall@1": 0.9667,
+            "recall@5": 1.0,
+            "recall@10": 1.0,
+            "mrr": 0.9833,
+            "ndcg@10": 0.9877,
+            "median_ms": 300.4,
+            "p95_ms": 607.2,
+            "misses": []
+          },
+          "keyword": {
+            "recall@1": 0.9,
+            "recall@5": 1.0,
+            "recall@10": 1.0,
+            "mrr": 0.94,
+            "ndcg@10": 0.955,
+            "median_ms": 193.4,
+            "p95_ms": 541.9,
+            "misses": []
+          },
+          "hybrid": {
+            "recall@1": 0.9333,
+            "recall@5": 1.0,
+            "recall@10": 1.0,
+            "mrr": 0.9611,
+            "ndcg@10": 0.971,
+            "median_ms": 250.5,
+            "p95_ms": 350.7,
+            "misses": []
+          }
+        },
+        "hybrid_rank_regressions": [
+          {
+            "question": "How long must a recently recruited staff member attend the office before working from home?",
+            "relevant": [
+              "policy-hybrid"
+            ],
+            "semantic": {
+              "rank": 2,
+              "top": [
+                "policy-abroad",
+                "policy-hybrid",
+                "policy-training"
+              ]
+            },
+            "keyword": {
+              "rank": 2,
+              "top": [
+                "policy-equipment",
+                "policy-hybrid",
+                "policy-training"
+              ]
+            },
+            "hybrid": {
+              "rank": 3,
+              "top": [
+                "policy-abroad",
+                "policy-equipment",
+                "policy-hybrid"
+              ]
+            }
+          },
+          {
+            "question": "What authorization is necessary before an employee performs their duties from a foreign country?",
+            "relevant": [
+              "policy-abroad"
+            ],
+            "semantic": {
+              "rank": 1,
+              "top": [
+                "policy-abroad",
+                "policy-training",
+                "policy-hybrid"
+              ]
+            },
+            "keyword": {
+              "rank": 5,
+              "top": [
+                "policy-hybrid",
+                "policy-equipment",
+                "policy-training"
+              ]
+            },
+            "hybrid": {
+              "rank": 2,
+              "top": [
+                "policy-hybrid",
+                "policy-abroad",
+                "policy-training"
+              ]
+            }
+          }
+        ]
+      },
+      "held_out": {
+        "queries": 20,
+        "strategies": {
+          "semantic": {
+            "recall@1": 0.95,
+            "recall@5": 1.0,
+            "recall@10": 1.0,
+            "mrr": 0.975,
+            "ndcg@10": 0.9815,
+            "median_ms": 229.2,
+            "p95_ms": 400.7,
+            "misses": []
+          },
+          "keyword": {
+            "recall@1": 0.8,
+            "recall@5": 0.9,
+            "recall@10": 0.9,
+            "mrr": 0.8225,
+            "ndcg@10": 0.8409,
+            "median_ms": 179.2,
+            "p95_ms": 315.1,
+            "misses": [
+              "When can a newly hired colleague begin telecommuting from home?",
+              "Which departments sign off if someone plans to telecommute across a national border?"
+            ]
+          },
+          "hybrid": {
+            "recall@1": 0.85,
+            "recall@5": 1.0,
+            "recall@10": 1.0,
+            "mrr": 0.9125,
+            "ndcg@10": 0.9346,
+            "median_ms": 187.8,
+            "p95_ms": 241.4,
+            "misses": []
+          }
+        },
+        "hybrid_rank_regressions": [
+          {
+            "question": "When can a newly hired colleague begin telecommuting from home?",
+            "relevant": [
+              "policy-hybrid"
+            ],
+            "semantic": {
+              "rank": 2,
+              "top": [
+                "policy-abroad",
+                "policy-hybrid",
+                "policy-annual"
+              ]
+            },
+            "keyword": {
+              "rank": null,
+              "top": [
+                "policy-equipment",
+                "policy-training"
+              ]
+            },
+            "hybrid": {
+              "rank": 4,
+              "top": [
+                "policy-equipment",
+                "policy-training",
+                "policy-abroad"
+              ]
+            }
+          },
+          {
+            "question": "Which departments sign off if someone plans to telecommute across a national border?",
+            "relevant": [
+              "policy-abroad"
+            ],
+            "semantic": {
+              "rank": 1,
+              "top": [
+                "policy-abroad",
+                "contract-dispute",
+                "csv-routing"
+              ]
+            },
+            "keyword": {
+              "rank": null,
+              "top": [
+                "contract-dispute",
+                "financial-training"
+              ]
+            },
+            "hybrid": {
+              "rank": 2,
+              "top": [
+                "contract-dispute",
+                "policy-abroad",
+                "financial-training"
+              ]
+            }
+          },
+          {
+            "question": "What is the organization-wide yearly spend envelope for employee development?",
+            "relevant": [
+              "financial-training"
+            ],
+            "semantic": {
+              "rank": 1,
+              "top": [
+                "financial-training",
+                "policy-equipment",
+                "policy-annual"
+              ]
+            },
+            "keyword": {
+              "rank": 4,
+              "top": [
+                "policy-equipment",
+                "policy-annual",
+                "manual-orchid"
+              ]
+            },
+            "hybrid": {
+              "rank": 2,
+              "top": [
+                "policy-equipment",
+                "financial-training",
+                "policy-annual"
+              ]
+            }
+          }
+        ]
+      },
+      "unsupported": {
+        "question": "What is the company's paid maternity leave entitlement?",
+        "directly_relevant": [],
+        "unverified_candidates": [
+          "policy-annual",
+          "financial-training",
+          "policy-abroad",
+          "policy-equipment",
+          "policy-training",
+          "policy-hybrid",
+          "contract-insurance",
+          "financial-reserve",
+          "contract-renewal",
+          "contract-dispute"
+        ]
+      }
+    },
+    "recruiting_query": "How long must a recently recruited staff member attend the office before working from home?",
+    "relevant_rank_counts_in_nine_observations": {
+      "2": 3,
+      "3": 6
+    },
+    "dense_top_three": [
+      {
+        "document": "policy-abroad.txt",
+        "rank": 1,
+        "score": 0.7230835
+      },
+      {
+        "document": "policy-hybrid.txt",
+        "rank": 2,
+        "score": 0.69674754
+      },
+      {
+        "document": "policy-training.txt",
+        "rank": 3,
+        "score": 0.64879215
+      }
+    ],
+    "sparse_top_three": [
+      {
+        "document": "policy-equipment.txt",
+        "rank": 1,
+        "score": 8.517576
+      },
+      {
+        "document": "policy-hybrid.txt",
+        "rank": 2,
+        "score": 7.456337
+      },
+      {
+        "document": "policy-training.txt",
+        "rank": 3,
+        "score": 6.4208536
+      }
+    ],
+    "observed_fused_top_three": [
+      [
+        {
+          "document": "policy-abroad.txt",
+          "rank": 1,
+          "score": 0.7
+        },
+        {
+          "document": "policy-equipment.txt",
+          "rank": 2,
+          "score": 0.6666667
+        },
+        {
+          "document": "policy-hybrid.txt",
+          "rank": 3,
+          "score": 0.6666667
+        }
+      ],
+      [
+        {
+          "document": "policy-abroad.txt",
+          "rank": 1,
+          "score": 0.7
+        },
+        {
+          "document": "policy-equipment.txt",
+          "rank": 2,
+          "score": 0.6666667
+        },
+        {
+          "document": "policy-hybrid.txt",
+          "rank": 3,
+          "score": 0.6666667
+        }
+      ],
+      [
+        {
+          "document": "policy-abroad.txt",
+          "rank": 1,
+          "score": 0.7
+        },
+        {
+          "document": "policy-equipment.txt",
+          "rank": 2,
+          "score": 0.6666667
+        },
+        {
+          "document": "policy-hybrid.txt",
+          "rank": 3,
+          "score": 0.6666667
+        }
+      ],
+      [
+        {
+          "document": "policy-abroad.txt",
+          "rank": 1,
+          "score": 0.7
+        },
+        {
+          "document": "policy-equipment.txt",
+          "rank": 2,
+          "score": 0.6666667
+        },
+        {
+          "document": "policy-hybrid.txt",
+          "rank": 3,
+          "score": 0.6666667
+        }
+      ],
+      [
+        {
+          "document": "policy-abroad.txt",
+          "rank": 1,
+          "score": 0.7
+        },
+        {
+          "document": "policy-hybrid.txt",
+          "rank": 2,
+          "score": 0.6666667
+        },
+        {
+          "document": "policy-equipment.txt",
+          "rank": 3,
+          "score": 0.6666667
+        }
+      ],
+      [
+        {
+          "document": "policy-abroad.txt",
+          "rank": 1,
+          "score": 0.7
+        },
+        {
+          "document": "policy-hybrid.txt",
+          "rank": 2,
+          "score": 0.6666667
+        },
+        {
+          "document": "policy-equipment.txt",
+          "rank": 3,
+          "score": 0.6666667
+        }
+      ],
+      [
+        {
+          "document": "policy-abroad.txt",
+          "rank": 1,
+          "score": 0.7
+        },
+        {
+          "document": "policy-equipment.txt",
+          "rank": 2,
+          "score": 0.6666667
+        },
+        {
+          "document": "policy-hybrid.txt",
+          "rank": 3,
+          "score": 0.6666667
+        }
+      ],
+      [
+        {
+          "document": "policy-abroad.txt",
+          "rank": 1,
+          "score": 0.7
+        },
+        {
+          "document": "policy-equipment.txt",
+          "rank": 2,
+          "score": 0.6666667
+        },
+        {
+          "document": "policy-hybrid.txt",
+          "rank": 3,
+          "score": 0.6666667
+        }
+      ],
+      [
+        {
+          "document": "policy-abroad.txt",
+          "rank": 1,
+          "score": 0.7
+        },
+        {
+          "document": "policy-hybrid.txt",
+          "rank": 2,
+          "score": 0.6666667
+        },
+        {
+          "document": "policy-equipment.txt",
+          "rank": 3,
+          "score": 0.6666667
+        }
+      ]
+    ],
+    "root_cause": "Equal fused score and score-only ordering in Qdrant v1.15.4",
+    "upstream_scorer": "https://raw.githubusercontent.com/qdrant/qdrant/v1.15.4/lib/segment/src/common/reciprocal_rank_fusion.rs"
+  },
+  "live": {
+    "historical_gemini": {
+      "status": "BLOCKED",
+      "release_cases": 13,
+      "attempted": 1,
+      "case_status": {
+        "blocked": 13
+      },
+      "attempt_status": {
+        "blocked": 1
+      },
+      "provider_calls": 2,
+      "tokens_reported": null,
+      "turns_with_token_usage": 0,
+      "discovered_passages": 0,
+      "citation_identity_checks": 0,
+      "citation_identity_mismatches": 0,
+      "median_ms": 9611.02,
+      "p95_ms": 9611.02,
+      "not_dispatched": 12,
+      "review": {
+        "release_cases": 13,
+        "answered_cases": 0,
+        "review_coverage": {
+          "numerator": 0,
+          "denominator": 13,
+          "fraction": 0.0
+        },
+        "factual_accuracy_reviewed": {
+          "numerator": 0,
+          "denominator": 0,
+          "fraction": null
+        },
+        "complete_and_correct_release_coverage": {
+          "numerator": 0,
+          "denominator": 13,
+          "fraction": 0.0
+        },
+        "followup_review_coverage": {
+          "numerator": 0,
+          "denominator": 4,
+          "fraction": 0.0
+        },
+        "correct_followups_reviewed": {
+          "numerator": 0,
+          "denominator": 0,
+          "fraction": null
+        },
+        "unsupported_claims_reviewed": null,
+        "unsupported_citations_reviewed": null
+      },
+      "cases": [
+        {
+          "id": "benefits",
+          "attempted": true,
+          "status": "blocked",
+          "reason": "provider_unavailable",
+          "milliseconds": 9611.02
+        },
+        {
+          "id": "carryover",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "course",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "course-change",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "release",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "renewal",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "transfer",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "scientific",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "eligibility",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "boundary",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "switch-first",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "switch-renewal",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "injection",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        }
+      ]
+    },
+    "held_out_gemini": {
+      "status": "BLOCKED",
+      "release_cases": 30,
+      "attempted": 1,
+      "case_status": {
+        "blocked": 30
+      },
+      "attempt_status": {
+        "blocked": 1
+      },
+      "provider_calls": 2,
+      "tokens_reported": null,
+      "turns_with_token_usage": 0,
+      "discovered_passages": 0,
+      "citation_identity_checks": 0,
+      "citation_identity_mismatches": 0,
+      "median_ms": 3579.55,
+      "p95_ms": 3579.55,
+      "not_dispatched": 29,
+      "review": {
+        "release_cases": 30,
+        "answered_cases": 0,
+        "review_coverage": {
+          "numerator": 0,
+          "denominator": 30,
+          "fraction": 0.0
+        },
+        "factual_accuracy_reviewed": {
+          "numerator": 0,
+          "denominator": 0,
+          "fraction": null
+        },
+        "complete_and_correct_release_coverage": {
+          "numerator": 0,
+          "denominator": 30,
+          "fraction": 0.0
+        },
+        "followup_review_coverage": {
+          "numerator": 0,
+          "denominator": 8,
+          "fraction": 0.0
+        },
+        "correct_followups_reviewed": {
+          "numerator": 0,
+          "denominator": 0,
+          "fraction": null
+        },
+        "unsupported_claims_reviewed": null,
+        "unsupported_citations_reviewed": null
+      },
+      "cases": [
+        {
+          "id": "H-POL-01",
+          "attempted": true,
+          "status": "blocked",
+          "reason": "provider_unavailable",
+          "milliseconds": 3579.55
+        },
+        {
+          "id": "H-POL-02",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-POL-03",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-POL-04",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-POL-05",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-POL-06",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-CON-01",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-CON-02",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-CON-03",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-CON-04",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-CON-05",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-CON-06",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-TEC-01",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-TEC-02",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-TEC-03",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-TEC-04",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-TEC-05",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-TEC-06",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-FIN-01",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-FIN-02",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-FIN-03",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-FIN-04",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-FIN-05",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-FIN-06",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-RES-01",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-RES-02",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-RES-03",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-RES-04",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-RES-05",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        },
+        {
+          "id": "H-RES-06",
+          "attempted": false,
+          "status": "blocked",
+          "reason": "provider_unavailable_or_circuit_open",
+          "milliseconds": null
+        }
+      ]
+    },
+    "development_gemini": {
+      "status": "BLOCKED",
+      "release_cases": 50,
+      "attempted": 0,
+      "reason": "Deferred after Gemini availability failures"
+    },
+    "groq_restart_probe": {
+      "status": "BLOCKED",
+      "outcome": "provider_authentication_failed",
+      "provider_calls": 1,
+      "server_latency_ms": 1851,
+      "reported_tokens": null
+    },
+    "previous_open_live_phases": [
+      3,
+      4,
+      5,
+      6,
+      7
+    ]
+  },
+  "browser": {
+    "distinct_software_workflows_passed": 12,
+    "first_cumulative_run_passed": 6,
+    "first_cumulative_run_failed": 1,
+    "first_cumulative_failure": "Phase 2 deletion assertion timed out; same test passed on final serial rerun",
+    "historical_exact_questions_via_local_ui": 13,
+    "final_runs": {
+      "final": [
+        {
+          "name": "historical Phase 8 browser cloud probe reports the actual Gemini result",
+          "status": "passed",
+          "seconds": 64.72,
+          "live_provider": {
+            "status": "blocked",
+            "outcome": "provider_unavailable",
+            "provider_calls": 2,
+            "reported_tokens": null,
+            "latency_ms": 5230
+          }
+        },
+        {
+          "name": "ingest, preview and search selected files across a reload",
+          "status": "passed",
+          "seconds": 44.37
+        }
+      ],
+      "restart": [
+        {
+          "name": "pending browser approval survives an isolated API restart",
+          "status": "passed",
+          "seconds": 60.13
+        }
+      ],
+      "semantic": [
+        {
+          "name": "configured semantic memory is opt-in and clears from future turns",
+          "status": "passed",
+          "seconds": 62.75
+        }
+      ],
+      "partial": [
+        {
+          "name": "partial provider result renders only approved claims and opens the citation",
+          "status": "passed",
+          "seconds": 13.51
+        }
+      ]
+    }
+  },
+  "security": {
+    "authorized_untrusted_excerpt_present": true,
+    "denials": {
+      "cross_workspace_document_query": 403,
+      "foreign_document_in_owned_workspace": 404,
+      "cross_user_messages": 403,
+      "cross_user_memory_clear": 403,
+      "cross_user_cloud_approval": 403
+    },
+    "credential_bearing_requests_denied": {
+      "JWT_SECRET": 422,
+      "RUSTFS_ACCESS_KEY": 422
+    },
+    "credential_echoes": 0,
+    "committed_messages": 0
+  },
+  "trace_audits": {
+    "primary": {
+      "correlated_persisted_trace_checks": 28,
+      "trace_mismatches": 0,
+      "missing_http_completion_events": 0,
+      "retained_citation_identity_checks": 25,
+      "citation_identity_mismatches": 0,
+      "configured_credential_values_found_in_logs": 0,
+      "protected_payload_fields_found": 0,
+      "http_5xx": {}
+    },
+    "semantic": {
+      "correlated_persisted_trace_checks": 6,
+      "trace_mismatches": 0,
+      "missing_http_completion_events": 0,
+      "retained_citation_identity_checks": 0,
+      "citation_identity_mismatches": 0,
+      "configured_credential_values_found_in_logs": 0,
+      "protected_payload_fields_found": 0,
+      "http_5xx": {}
+    },
+    "partial": {
+      "correlated_persisted_trace_checks": 1,
+      "trace_mismatches": 0,
+      "missing_http_completion_events": 0,
+      "retained_citation_identity_checks": 25,
+      "citation_identity_mismatches": 0,
+      "configured_credential_values_found_in_logs": 0,
+      "protected_payload_fields_found": 0,
+      "http_5xx": {}
+    }
+  },
+  "sampled_resources": {
+    "startup": {
+      "documind-phase7-verify-api-1": {
+        "samples": 5,
+        "max_cpu_percent": 264.61,
+        "max_memory_mib": 168.1
+      },
+      "documind-phase7-verify-qdrant-1": {
+        "samples": 5,
+        "max_cpu_percent": 0.66,
+        "max_memory_mib": 62.88
+      },
+      "documind-phase7-verify-worker-1": {
+        "samples": 5,
+        "max_cpu_percent": 107.14,
+        "max_memory_mib": 90.99
+      }
+    },
+    "warmed": {
+      "documind-phase7-verify-api-1": {
+        "samples": 5,
+        "max_cpu_percent": 39.42,
+        "max_memory_mib": 415.0
+      },
+      "documind-phase7-verify-qdrant-1": {
+        "samples": 5,
+        "max_cpu_percent": 3.0,
+        "max_memory_mib": 72.56
+      },
+      "documind-phase7-verify-worker-1": {
+        "samples": 5,
+        "max_cpu_percent": 73.0,
+        "max_memory_mib": 330.6
+      }
+    }
+  },
+  "release_targets": {
+    "held_out_factual_accuracy": {
+      "status": "BLOCKED",
+      "required_fraction": 0.95,
+      "scored": 0,
+      "planned": 30
+    },
+    "complete_live_answers": {
+      "status": "BLOCKED",
+      "required_fraction": 0.9,
+      "complete": 0,
+      "planned": 30
+    },
+    "correct_followups": {
+      "status": "BLOCKED",
+      "required_fraction": 0.9,
+      "scored": 0,
+      "planned_held_out": 8,
+      "planned_historical": 4
+    },
+    "deterministic_arithmetic": {
+      "status": "PASS",
+      "correct": 25,
+      "tested": 25
+    },
+    "unsupported_citations": {
+      "status": "BLOCKED",
+      "live_citations_reviewed": 0
+    },
+    "stale_answers": {
+      "status": "BLOCKED_FOR_LIVE",
+      "browser_local_scope": "PASS"
+    },
+    "authorization_and_privacy": {
+      "status": "PASS",
+      "external_model_injection_resistance": "BLOCKED"
+    },
+    "critical_browser_software_workflows": {
+      "status": "PASS"
+    }
+  }
+}

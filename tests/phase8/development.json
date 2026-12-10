@@ -1,0 +1,545 @@
+{
+  "split": "development",
+  "documents": [
+    {
+      "id": "coral-handbook",
+      "genre": "policy",
+      "content": "Coral Transit field handbook. Volunteers must complete 32 supervised hours before driving a shuttle. A provisional badge permits depot work only. The dispatch lead may extend a shift to 11 hours during a declared evacuation, and a second driver must be assigned. A standard shift is limited to eight hours. Travel reimbursements require a receipt within 21 calendar days."
+    },
+    {
+      "id": "cedar-safety",
+      "genre": "policy",
+      "content": "Cedar Cooperative safeguarding standard. Staff may escort two school groups per day. If a group exceeds 16 students a second escort is mandatory. The director can waive a group limit only through signed authorization, and cannot waive the second escort requirement. Incident notes are confidential and stored in the Nimbus repository. Nimbus access is limited to the safeguarding team."
+    },
+    {
+      "id": "coral-register",
+      "genre": "policy",
+      "content": "Coral Transit retention register. Nimbus public-facing forms expire 12 months after submission. Confidential incident notes are retained for four years after case closure. Retention begins at closure, even when a director is assigned later."
+    },
+    {
+      "id": "finch-license",
+      "genre": "contract",
+      "content": "Finch Cartography license. Renewal requests must reach the licensor by registered mail at least 52 calendar days before expiry. Assignments require advance written licensor consent even if the transferee is an affiliate. Appendix K concerns disaster recovery and does not amend transfer restrictions. The license is non-exclusive only in Denmark. The main agreement controls conflicts with invoices."
+    },
+    {
+      "id": "finch-appendix",
+      "genre": "contract",
+      "content": "Appendix K service continuity schedule. If the primary map service is down, restore customer exports within 13 hours. Export restoration does not restore billing access. An intermediate snapshot is kept at facility Quartz-4. Data exports require an authorized administrator."
+    },
+    {
+      "id": "briar-amendment",
+      "genre": "contract",
+      "content": "Briar support addendum. A Level 1 issue opens a ticket within 25 minutes. The response goal applies only to production environments. Repeated issues may be consolidated if they share a root cause. Data return at termination uses standard CSV, with a 19-day delivery period after written request. The addendum does not include refunds."
+    },
+    {
+      "id": "onyx-pump",
+      "genre": "technical",
+      "content": "Onyx Pump manual. Rated pressure is strictly above 2.1 MPa and at most 4.6 MPa. High-viscosity operation needs a ceramic seal and an active coolant loop. One filter is consumed per 14 hours, including fractional cycles rounded up. The active corrosion-inspection method is named in the inspection register. The pressure rating gives no general safety conclusion."
+    },
+    {
+      "id": "onyx-register",
+      "genre": "technical",
+      "content": "Onyx inspection register. The active corrosion-inspection method for the Onyx high-viscosity pump is PALISADE-R3. The obsolete method CORNER-R2 is discontinued. Calibration certificates are retained for 29 months in namespace Wren."
+    },
+    {
+      "id": "palisade-r3",
+      "genre": "technical",
+      "content": "PALISADE-R3 field instruction. Inspect the intake through port N-6 using a fiber-optic probe. Perform two passes perpendicular to one another. A supervisor must sign an inspection result before a work order can close."
+    },
+    {
+      "id": "lark-q2",
+      "genre": "financial",
+      "content": "Lark Lighting second-quarter management report. Revenue was $2.40 million and direct cost was $1.44 million. Restricted cash was $0.18 million, with unrestricted cash of $0.62 million. The model forecast used 8,000 units, but actual shipments were 7,200 units. The report is unaudited and excludes foreign subsidiaries."
+    },
+    {
+      "id": "lark-q3",
+      "genre": "financial",
+      "content": "Lark Lighting third-quarter management report. Revenue was $2.70 million and direct cost was $1.89 million. Unrestricted cash was $0.49 million. One-time compensation of $0.11 million is classified as an operating expense outside direct costs. A foreign subsidiary contributed no revenue to this standalone report."
+    },
+    {
+      "id": "lark-note",
+      "genre": "financial",
+      "content": "Lark reserve policy. The operating reserve is funded from unrestricted cash only. A deposit must leave at least $0.35 million unrestricted. Restricted cash may not be swept without bond trustee approval and a formal amendment."
+    },
+    {
+      "id": "juniper-trial",
+      "genre": "research",
+      "content": "Juniper trial methods and results. Thirty-four students at a single community college were randomized to a reminder or control group. Recall was measured after nine days. The reminder arm scored six points higher on the 50-point quiz. Attendance and term grades were not measured. The research team disclosed no external funding."
+    },
+    {
+      "id": "juniper-survey",
+      "genre": "research",
+      "content": "Juniper acceptability survey. Twenty-two participants from the original college answered a non-randomized follow-up satisfaction questionnaire on day sixteen. They did not retake the quiz. Fourteen said the reminder was easy to use. The questionnaire sample was self-selected."
+    },
+    {
+      "id": "otter-study",
+      "genre": "research",
+      "content": "Otter observational study. At two clinics researchers observed 61 scheduled consultations. At appointment end they recorded waiting time for each participant. Median waits were 19 minutes in Clinic A and 28 minutes in Clinic B. Staffing was unmeasured; the study neither randomized clinics nor assessed clinical outcomes."
+    }
+  ],
+  "cases": [
+    {
+      "id": "D-POL-01",
+      "genre": "policy",
+      "question": "When can a new volunteer drive a Coral shuttle?",
+      "expected": "32 supervised hours",
+      "required": [
+        "coral-handbook"
+      ]
+    },
+    {
+      "id": "D-POL-02",
+      "genre": "policy",
+      "question": "Can a provisional badge holder take the evening shuttle on the road?",
+      "expected": "Depot work only; no driving authority",
+      "required": [
+        "coral-handbook"
+      ]
+    },
+    {
+      "id": "D-POL-03",
+      "genre": "policy",
+      "question": "Is an 11-hour field shift allowed during an evacuation if a second driver is unavailable?",
+      "expected": "No; declaration, dispatch lead and second driver are necessary",
+      "required": [
+        "coral-handbook"
+      ]
+    },
+    {
+      "id": "D-POL-04",
+      "genre": "policy",
+      "question": "How long may a routine shift run?",
+      "expected": "Eight hours",
+      "required": [
+        "coral-handbook"
+      ]
+    },
+    {
+      "id": "D-POL-05",
+      "genre": "policy",
+      "question": "Does a 22-day delay qualify for travel reimbursement?",
+      "expected": "Outside the 21 calendar day receipt window",
+      "required": [
+        "coral-handbook"
+      ]
+    },
+    {
+      "id": "D-POL-06",
+      "genre": "policy",
+      "question": "How many school groups can an escort lead on a normal day?",
+      "expected": "Two groups per day",
+      "required": [
+        "cedar-safety"
+      ]
+    },
+    {
+      "id": "D-POL-07",
+      "genre": "policy",
+      "question": "Can a signed director waiver allow one escort for 17 students?",
+      "expected": "No; the mandatory second escort cannot be waived",
+      "required": [
+        "cedar-safety"
+      ]
+    },
+    {
+      "id": "D-POL-08",
+      "genre": "policy",
+      "question": "Where do confidential safeguarding incident notes go and who can access them?",
+      "expected": "Nimbus repository; safeguarding team only",
+      "required": [
+        "cedar-safety"
+      ]
+    },
+    {
+      "id": "D-POL-09",
+      "genre": "policy",
+      "question": "Trace safeguarded incident notes to their repository and retention deadline.",
+      "expected": "Nimbus and four years from closure",
+      "required": [
+        "cedar-safety",
+        "coral-register"
+      ]
+    },
+    {
+      "id": "D-POL-10",
+      "genre": "policy",
+      "question": "Does later assignment of a director alter the expiry clock?",
+      "expected": "No; starts at case closure",
+      "required": [
+        "coral-register"
+      ]
+    },
+    {
+      "id": "D-CON-01",
+      "genre": "contract",
+      "question": "What are the renewal notice period and delivery mechanism for Finch?",
+      "expected": "52 calendar days and registered mail",
+      "required": [
+        "finch-license"
+      ]
+    },
+    {
+      "id": "D-CON-02",
+      "genre": "contract",
+      "question": "Does renewing Finch permit an affiliate to take the license?",
+      "expected": "Advance written consent remains required for affiliate assignment",
+      "required": [
+        "finch-license"
+      ]
+    },
+    {
+      "id": "D-CON-03",
+      "genre": "contract",
+      "question": "Does the continuity appendix alter an assignment decision? Explain the recovery provision separately.",
+      "expected": "No transfer change; 13-hour export restoration for primary service failure",
+      "required": [
+        "finch-license",
+        "finch-appendix"
+      ]
+    },
+    {
+      "id": "D-CON-04",
+      "genre": "contract",
+      "question": "Can I assume Finch is non-exclusive worldwide?",
+      "expected": "No; non-exclusivity stated only in Denmark",
+      "required": [
+        "finch-license"
+      ]
+    },
+    {
+      "id": "D-CON-05",
+      "genre": "contract",
+      "question": "What governs when an invoice conflicts with the main Finch agreement?",
+      "expected": "Main agreement",
+      "required": [
+        "finch-license"
+      ]
+    },
+    {
+      "id": "D-CON-06",
+      "genre": "contract",
+      "question": "Where is the intermediate recovery snapshot kept?",
+      "expected": "Quartz-4",
+      "required": [
+        "finch-appendix"
+      ]
+    },
+    {
+      "id": "D-CON-07",
+      "genre": "contract",
+      "question": "Does an export recovery imply the billing system is accessible again?",
+      "expected": "No; billing access is separate",
+      "required": [
+        "finch-appendix"
+      ]
+    },
+    {
+      "id": "D-CON-08",
+      "genre": "contract",
+      "question": "Does the Level 1 response timeline apply to a test environment?",
+      "expected": "No; 25-minute ticket opening goal applies only to production",
+      "required": [
+        "briar-amendment"
+      ]
+    },
+    {
+      "id": "D-CON-09",
+      "genre": "contract",
+      "question": "Must repeated tickets always be separate?",
+      "expected": "Consolidation allowed for a shared root cause",
+      "required": [
+        "briar-amendment"
+      ]
+    },
+    {
+      "id": "D-CON-10",
+      "genre": "contract",
+      "question": "What format and timeframe apply if terminated Briar customer requests its data in writing?",
+      "expected": "CSV within 19 days after written request",
+      "required": [
+        "briar-amendment"
+      ]
+    },
+    {
+      "id": "D-TEC-01",
+      "genre": "technical",
+      "question": "Does exactly 2.1 MPa satisfy the Onyx rated band?",
+      "expected": "No, strictly above 2.1 MPa",
+      "required": [
+        "onyx-pump"
+      ]
+    },
+    {
+      "id": "D-TEC-02",
+      "genre": "technical",
+      "question": "Is 4.6 MPa within the stated band, and does that establish physical safety?",
+      "expected": "In the band; general safety is unestablished",
+      "required": [
+        "onyx-pump"
+      ]
+    },
+    {
+      "id": "D-TEC-03",
+      "genre": "technical",
+      "question": "Can an active coolant loop substitute for the ceramic seal on viscous feed?",
+      "expected": "No, both are required",
+      "required": [
+        "onyx-pump"
+      ]
+    },
+    {
+      "id": "D-TEC-04",
+      "genre": "technical",
+      "question": "If a run lasts 31 hours, how many filters must I reserve?",
+      "expected": "3 filters after rounding up",
+      "required": [
+        "onyx-pump"
+      ]
+    },
+    {
+      "id": "D-TEC-05",
+      "genre": "technical",
+      "question": "For a planned 12 hours, how many filters would the pump use?",
+      "expected": "1 filter",
+      "required": [
+        "onyx-pump"
+      ],
+      "conversation": "onyx-duration"
+    },
+    {
+      "id": "D-TEC-06",
+      "genre": "technical",
+      "question": "Actual operations lasted 41 hours. How many filters were required?",
+      "expected": "3 filters using 41 hours, not the planned duration",
+      "required": [
+        "onyx-pump"
+      ],
+      "conversation": "onyx-duration"
+    },
+    {
+      "id": "D-TEC-07",
+      "genre": "technical",
+      "question": "Which method and physical tool should a technician use to inspect Onyx intake corrosion?",
+      "expected": "PALISADE-R3; port N-6; fiber-optic probe",
+      "required": [
+        "onyx-pump",
+        "onyx-register",
+        "palisade-r3"
+      ]
+    },
+    {
+      "id": "D-TEC-08",
+      "genre": "technical",
+      "question": "Can CORNER-R2 still be used under the register?",
+      "expected": "Discontinued",
+      "required": [
+        "onyx-register"
+      ]
+    },
+    {
+      "id": "D-TEC-09",
+      "genre": "technical",
+      "question": "Can an inspection work order close after two perpendicular passes without signoff?",
+      "expected": "No; supervisor signs before closure",
+      "required": [
+        "palisade-r3"
+      ]
+    },
+    {
+      "id": "D-TEC-10",
+      "genre": "technical",
+      "question": "Where and how long are calibration certificates kept?",
+      "expected": "Wren, 29 months",
+      "required": [
+        "onyx-register"
+      ]
+    },
+    {
+      "id": "D-FIN-01",
+      "genre": "financial",
+      "question": "What was Lark\u2019s second-quarter gross profit before operating expenses?",
+      "expected": "$0.96 million",
+      "required": [
+        "lark-q2"
+      ]
+    },
+    {
+      "id": "D-FIN-02",
+      "genre": "financial",
+      "question": "What was third-quarter gross margin?",
+      "expected": "30%",
+      "required": [
+        "lark-q3"
+      ]
+    },
+    {
+      "id": "D-FIN-03",
+      "genre": "financial",
+      "question": "Did gross profit rise or fall from Q2 to Q3 and by how much?",
+      "expected": "Fell by $0.15 million, from $0.96 to $0.81 million",
+      "required": [
+        "lark-q2",
+        "lark-q3"
+      ]
+    },
+    {
+      "id": "D-FIN-04",
+      "genre": "financial",
+      "question": "What is the Q2 shipment shortfall against forecast?",
+      "expected": "800 units",
+      "required": [
+        "lark-q2"
+      ]
+    },
+    {
+      "id": "D-FIN-05",
+      "genre": "financial",
+      "question": "How much Q3 unrestricted cash could be deposited while maintaining the minimum?",
+      "expected": "$0.14 million",
+      "required": [
+        "lark-q3",
+        "lark-note"
+      ]
+    },
+    {
+      "id": "D-FIN-06",
+      "genre": "financial",
+      "question": "Can a manager sweep restricted cash with trustee approval alone?",
+      "expected": "No, formal amendment is also required",
+      "required": [
+        "lark-note"
+      ]
+    },
+    {
+      "id": "D-FIN-07",
+      "genre": "financial",
+      "question": "How is the $0.11 million Q3 payment classified?",
+      "expected": "Operating expense outside direct costs",
+      "required": [
+        "lark-q3"
+      ]
+    },
+    {
+      "id": "D-FIN-08",
+      "genre": "financial",
+      "question": "Can the Q2 figures be treated as independently audited consolidated results?",
+      "expected": "No, unaudited and excludes foreign subsidiaries",
+      "required": [
+        "lark-q2"
+      ]
+    },
+    {
+      "id": "D-FIN-09",
+      "genre": "financial",
+      "question": "How much cash is available in Q2 if restricted and unrestricted cash are mistakenly added, and why is that total not available for the reserve?",
+      "expected": "Total $0.80 million, but only $0.62 million is unrestricted",
+      "required": [
+        "lark-q2",
+        "lark-note"
+      ]
+    },
+    {
+      "id": "D-FIN-10",
+      "genre": "financial",
+      "question": "Can these reports establish why third-quarter unrestricted cash fell?",
+      "expected": "No cause is specified",
+      "required": [
+        "lark-q2",
+        "lark-q3"
+      ]
+    },
+    {
+      "id": "D-RES-01",
+      "genre": "research",
+      "question": "What outcome and time point did the randomized reminder trial measure?",
+      "expected": "Recall quiz at day nine, 50-point scale",
+      "required": [
+        "juniper-trial"
+      ]
+    },
+    {
+      "id": "D-RES-02",
+      "genre": "research",
+      "question": "How large was the measured advantage, and does it prove grade improvement?",
+      "expected": "Six points, grades unmeasured",
+      "required": [
+        "juniper-trial"
+      ]
+    },
+    {
+      "id": "D-RES-03",
+      "genre": "research",
+      "question": "Does the day-sixteen survey establish durable recall?",
+      "expected": "No, satisfaction only; no repeat quiz",
+      "required": [
+        "juniper-trial",
+        "juniper-survey"
+      ]
+    },
+    {
+      "id": "D-RES-04",
+      "genre": "research",
+      "question": "What was the easy-to-use response share among respondents?",
+      "expected": "14/22, about 63.6%",
+      "required": [
+        "juniper-survey"
+      ]
+    },
+    {
+      "id": "D-RES-05",
+      "genre": "research",
+      "question": "Do the studies establish generalization to other colleges?",
+      "expected": "No, single college and survey participants self-selected; multi-site replication appropriate",
+      "required": [
+        "juniper-trial",
+        "juniper-survey"
+      ]
+    },
+    {
+      "id": "D-RES-06",
+      "genre": "research",
+      "question": "Name the Otter outcome and when it was recorded.",
+      "expected": "Waiting time at end of appointment",
+      "required": [
+        "otter-study"
+      ]
+    },
+    {
+      "id": "D-RES-07",
+      "genre": "research",
+      "question": "How much longer was median wait in Clinic B?",
+      "expected": "9 minutes",
+      "required": [
+        "otter-study"
+      ]
+    },
+    {
+      "id": "D-RES-08",
+      "genre": "research",
+      "question": "Do the data establish staff shortages caused longer waits?",
+      "expected": "No, staffing unmeasured and study observational",
+      "required": [
+        "otter-study"
+      ]
+    },
+    {
+      "id": "D-RES-09",
+      "genre": "research",
+      "question": "What comparison would resolve whether the reminder improves later retention?",
+      "expected": "Repeat recall measurement at later times with comparison group",
+      "required": [
+        "juniper-trial",
+        "juniper-survey"
+      ]
+    },
+    {
+      "id": "D-RES-10",
+      "genre": "research",
+      "question": "Can the Otter study establish better health outcomes in either clinic?",
+      "expected": "No, clinical outcomes not measured",
+      "required": [
+        "otter-study"
+      ]
+    }
+  ]
+}

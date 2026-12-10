@@ -4,7 +4,7 @@ class PrivateProviderPayload(ValueError):
 
 def protect_provider_payload(settings, values: list[str]) -> None:
     for name in ("groq_api_key", "gemini_api_key", "jwt_secret", "postgres_password",
-                 "redis_password", "rustfs_secret_key", "qdrant_api_key"):
+                 "redis_password", "rustfs_access_key", "rustfs_secret_key", "qdrant_api_key"):
         secret = getattr(settings, name, None)
         key = secret.get_secret_value() if hasattr(secret, "get_secret_value") else secret
         if key and any(key in value for value in values):

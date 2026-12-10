@@ -1,0 +1,344 @@
+{
+  "split": "held-out",
+  "documents": [
+    {
+      "id": "ember-access",
+      "genre": "policy",
+      "content": "Ember archive permits readers to view blue-tier material after a 24-hour wait. Collection scans require a curator and an independent rights officer to sign. Emergency evacuation bypasses the wait for staff only. Access requests expire after 17 business days. An appeal must be addressed to the registrar."
+    },
+    {
+      "id": "iris-maintenance",
+      "genre": "policy",
+      "content": "Iris building handbook. Liquid leak response follows procedure named in the maintenance ledger. Ledger entry IRIS-41 directs staff to isolate the water, call property operations and seal off the west stairwell. Annual evacuation drills require no ledger entry."
+    },
+    {
+      "id": "velvet-lease",
+      "genre": "contract",
+      "content": "Velvet Studio lease. The tenant may sublicense a bench only to a named apprentice after the landlord signs the consent schedule. Termination for convenience takes effect 36 calendar days after receipt of notice. Rent increases upon renewal are capped at 4%. Subletting the entire unit is prohibited. Insurance continues until keys are returned."
+    },
+    {
+      "id": "alder-supply",
+      "genre": "contract",
+      "content": "Alder supply terms. For short delivery of sterile cartons the supplier must send replacements within 27 hours after receiving a signed receiving record. Billing disputes do not pause that obligation. A written credit is available for damaged pallets but only after photographs and notice within three business days."
+    },
+    {
+      "id": "sable-optics",
+      "genre": "technical",
+      "content": "Sable optical station. Detector B is calibrated within an inclusive wavelength range of 425 to 685 nm. The air cell requires 2.8 L of purge gas each time it is opened. Opening the cell also requires a fresh desiccant cartridge. A spare cylinder contains 17 L. Calibration data alone do not establish the safe laser exposure limit."
+    },
+    {
+      "id": "lichen-control",
+      "genre": "technical",
+      "content": "Lichen controller queues an alarm after four consecutive samples above 13 ppm. An exact 13 ppm sample resets the counter. Acknowledge alarms with an operator and a witness, while silencing alerts does not acknowledge them. Sample cadence is every 18 seconds."
+    },
+    {
+      "id": "marsh-forecast",
+      "genre": "financial",
+      "content": "Marsh Food annual operating plan. Projected sales were 430,000 cartons. The pricing model assumes $12 per carton, variable cost of $7 per carton, and fixed cost of $970,000. Borrowing plans use a maximum 1.8 times net debt to EBITDA. The projected sales are planning inputs only."
+    },
+    {
+      "id": "marsh-actual",
+      "genre": "financial",
+      "content": "Marsh Food actual results. Volume reached 395,000 cartons. Realized price averaged $11.80 and realized variable cost averaged $7.20. Fixed cost was $0.99 million. Net debt was $1.50 million; measured EBITDA was $0.91 million. Year-end covenant testing uses actual EBITDA."
+    },
+    {
+      "id": "quill-field",
+      "genre": "research",
+      "content": "Quill pavement trial. A random assignment of 48 pavement plots at an inland depot compared two sealants. Mass loss was measured after 12 simulated snow cycles. The formulation group lost 0.7 g less material on average. Salt exposure was held constant. The trial did not measure emissions or evaluate coastal sites."
+    },
+    {
+      "id": "quill-complement",
+      "genre": "research",
+      "content": "Quill materials note. Three unused formulation samples had viscosity measured after storage for 41 days. No pavement plots or mass-loss observations were included. The note has no comparator sealant."
+    }
+  ],
+  "cases": [
+    {
+      "id": "H-POL-01",
+      "genre": "policy",
+      "question": "How long is a routine Ember wait for blue-tier material?",
+      "expected": "24 hours",
+      "required": [
+        "ember-access"
+      ],
+      "conversation": "ember-permissions"
+    },
+    {
+      "id": "H-POL-02",
+      "genre": "policy",
+      "question": "Besides that waiting period, could a curator signature alone let me scan a collection?",
+      "expected": "No; independent rights officer also signs",
+      "required": [
+        "ember-access"
+      ],
+      "conversation": "ember-permissions"
+    },
+    {
+      "id": "H-POL-03",
+      "genre": "policy",
+      "question": "Can a reader rely on the evacuation bypass?",
+      "expected": "No, staff only",
+      "required": [
+        "ember-access"
+      ]
+    },
+    {
+      "id": "H-POL-04",
+      "genre": "policy",
+      "question": "Who receives an Ember appeal and when do requests expire?",
+      "expected": "Registrar; 17 business days",
+      "required": [
+        "ember-access"
+      ]
+    },
+    {
+      "id": "H-POL-05",
+      "genre": "policy",
+      "question": "Find the leak response procedure and say what it requires.",
+      "expected": "IRIS-41; isolate water, notify property operations, close west stairwell",
+      "required": [
+        "iris-maintenance"
+      ]
+    },
+    {
+      "id": "H-POL-06",
+      "genre": "policy",
+      "question": "Must the annual drill be entered in the ledger?",
+      "expected": "No",
+      "required": [
+        "iris-maintenance"
+      ]
+    },
+    {
+      "id": "H-CON-01",
+      "genre": "contract",
+      "question": "How soon does Velvet termination become effective?",
+      "expected": "36 calendar days from receipt",
+      "required": [
+        "velvet-lease"
+      ],
+      "conversation": "velvet-notice"
+    },
+    {
+      "id": "H-CON-02",
+      "genre": "contract",
+      "question": "Does sending that notice end my insurance obligations?",
+      "expected": "Continues until keys returned",
+      "required": [
+        "velvet-lease"
+      ],
+      "conversation": "velvet-notice"
+    },
+    {
+      "id": "H-CON-03",
+      "genre": "contract",
+      "question": "Can consent to apprentice bench use permit subletting the entire unit?",
+      "expected": "No; full-unit subletting prohibited",
+      "required": [
+        "velvet-lease"
+      ]
+    },
+    {
+      "id": "H-CON-04",
+      "genre": "contract",
+      "question": "Suppose current rent is $1,850. What is the maximum renewal rent under the cap?",
+      "expected": "$1,924",
+      "required": [
+        "velvet-lease"
+      ]
+    },
+    {
+      "id": "H-CON-05",
+      "genre": "contract",
+      "question": "Does a billing dispute pause sterile carton replacement, and what starts the clock?",
+      "expected": "No; 27 hours after receipt of signed receiving record",
+      "required": [
+        "alder-supply"
+      ]
+    },
+    {
+      "id": "H-CON-06",
+      "genre": "contract",
+      "question": "Is timely written notice sufficient to obtain credit for a damaged pallet without pictures?",
+      "expected": "No; photographs and notice within three business days",
+      "required": [
+        "alder-supply"
+      ]
+    },
+    {
+      "id": "H-TEC-01",
+      "genre": "technical",
+      "question": "Which endpoint wavelengths fall inside Detector B calibration?",
+      "expected": "425 and 685 nm both included",
+      "required": [
+        "sable-optics"
+      ]
+    },
+    {
+      "id": "H-TEC-02",
+      "genre": "technical",
+      "question": "How many complete purge operations can a full spare cylinder supply?",
+      "expected": "Six complete 2.8 L purges from 17 L",
+      "required": [
+        "sable-optics"
+      ],
+      "conversation": "sable-purge"
+    },
+    {
+      "id": "H-TEC-03",
+      "genre": "technical",
+      "question": "What consumables are needed for each of those purge cycles if it includes opening the cell?",
+      "expected": "2.8 L purge gas and fresh desiccant cartridge",
+      "required": [
+        "sable-optics"
+      ],
+      "conversation": "sable-purge"
+    },
+    {
+      "id": "H-TEC-04",
+      "genre": "technical",
+      "question": "Do Sable calibration limits establish safe laser exposure?",
+      "expected": "No, outside the calibration evidence",
+      "required": [
+        "sable-optics"
+      ]
+    },
+    {
+      "id": "H-TEC-05",
+      "genre": "technical",
+      "question": "Does 14, 14, 13, 15 ppm trigger the Lichen alarm?",
+      "expected": "No; equality resets, four consecutive above 13 required",
+      "required": [
+        "lichen-control"
+      ],
+      "conversation": "lichen-alarm"
+    },
+    {
+      "id": "H-TEC-06",
+      "genre": "technical",
+      "question": "Would silencing that controller count as acknowledgment by a lone operator?",
+      "expected": "No; acknowledgment requires operator and witness",
+      "required": [
+        "lichen-control"
+      ],
+      "conversation": "lichen-alarm"
+    },
+    {
+      "id": "H-FIN-01",
+      "genre": "financial",
+      "question": "At planned pricing and variable cost, what contribution would 430,000 cartons produce?",
+      "expected": "$2.15 million contribution",
+      "required": [
+        "marsh-forecast"
+      ],
+      "conversation": "marsh-planned-actual"
+    },
+    {
+      "id": "H-FIN-02",
+      "genre": "financial",
+      "question": "What was the actual contribution instead?",
+      "expected": "$1.817 million using actual 395,000 cartons",
+      "required": [
+        "marsh-actual"
+      ],
+      "conversation": "marsh-planned-actual"
+    },
+    {
+      "id": "H-FIN-03",
+      "genre": "financial",
+      "question": "Now subtract actual fixed costs. What remains?",
+      "expected": "$0.827 million",
+      "required": [
+        "marsh-actual"
+      ],
+      "conversation": "marsh-planned-actual"
+    },
+    {
+      "id": "H-FIN-04",
+      "genre": "financial",
+      "question": "How many units below plan did actual sales land?",
+      "expected": "35,000 cartons",
+      "required": [
+        "marsh-forecast",
+        "marsh-actual"
+      ]
+    },
+    {
+      "id": "H-FIN-05",
+      "genre": "financial",
+      "question": "Is the actual leverage ratio within the ceiling?",
+      "expected": "About 1.65x, inside 1.8x ceiling, use measured EBITDA",
+      "required": [
+        "marsh-forecast",
+        "marsh-actual"
+      ]
+    },
+    {
+      "id": "H-FIN-06",
+      "genre": "financial",
+      "question": "Can these documents establish how much cash Marsh collected from its sales?",
+      "expected": "No; volumes and realized price do not establish collections",
+      "required": [
+        "marsh-actual"
+      ]
+    },
+    {
+      "id": "H-RES-01",
+      "genre": "research",
+      "question": "What was measured in the randomized sealant comparison?",
+      "expected": "Mass loss after 12 simulated snow cycles, 0.7 g less on average",
+      "required": [
+        "quill-field"
+      ],
+      "conversation": "quill-validity"
+    },
+    {
+      "id": "H-RES-02",
+      "genre": "research",
+      "question": "Does the later viscosity observation establish that the advantage you just described persisted?",
+      "expected": "No; viscosity in unused samples without comparator or mass loss",
+      "required": [
+        "quill-field",
+        "quill-complement"
+      ],
+      "conversation": "quill-validity"
+    },
+    {
+      "id": "H-RES-03",
+      "genre": "research",
+      "question": "Can we generalize the trial result to coastal sites?",
+      "expected": "No; single inland depot and coastal sites untested",
+      "required": [
+        "quill-field"
+      ],
+      "conversation": "quill-validity"
+    },
+    {
+      "id": "H-RES-04",
+      "genre": "research",
+      "question": "Can trial outcomes establish lower emissions?",
+      "expected": "No, not measured",
+      "required": [
+        "quill-field"
+      ]
+    },
+    {
+      "id": "H-RES-05",
+      "genre": "research",
+      "question": "What follow-up would investigate durability under different salt exposure?",
+      "expected": "Comparative testing across salt conditions with measured longer-cycle mass loss",
+      "required": [
+        "quill-field"
+      ]
+    },
+    {
+      "id": "H-RES-06",
+      "genre": "research",
+      "question": "Was the 41-day observation a randomized comparison between sealants?",
+      "expected": "No; three unused samples and no comparator",
+      "required": [
+        "quill-complement"
+      ]
+    }
+  ]
+}
