@@ -1,20 +1,34 @@
-# DocuMind
+# DocuMind V3 Release Candidate
 
-DocuMind Phase 1 preserves account access, workspaces, document ingestion and downloads, and conversation history. New chat answers are temporarily unavailable while the research engine is rebuilt.
+DocuMind is a local document research application. The V3 candidate combines a Next.js browser app, FastAPI authorization boundary, a model-directed LangGraph research agent, BGE and BM25 hybrid retrieval with Qdrant reciprocal rank fusion, PostgreSQL-backed conversations and checkpoints, and optional semantic memory. The candidate is **not production-ready**: live acceptance remains blocked by external provider availability, and Phase 9 deployment is currently blocked because Docker Desktop is stopped. See [Phase 8 evaluation](docs/phase-8.md) and [Phase 9 deployment report](docs/phase-9.md).
 
 ## Run locally
 
-Copy .env.example to .env for a fresh environment. Keep the existing .env when reusing this checkout and its Docker volumes. Start with:
+For a fresh environment, copy `.env.example` to `.env` and set local secrets. When reusing this checkout, preserve its existing `.env` and Docker volumes. Keep credentials out of Git, logs and chat. Start with PowerShell:
 
-    docker compose up -d --build --wait
-    docker compose ps -a
+```powershell
+docker compose up -d --build --wait
+docker compose ps -a
+```
 
-Open http://127.0.0.1:3000. The API readiness endpoint is http://127.0.0.1:8000/health/ready. Configure EMBEDDING_MODEL=BAAI/bge-small-en-v1.5 to enable local BGE indexing for the document library.
+Open [http://localhost:3000/app](http://localhost:3000/app). The API readiness endpoint is [http://127.0.0.1:8000/health/ready](http://127.0.0.1:8000/health/ready). Set `EMBEDDING_MODEL=BAAI/bge-small-en-v1.5` to enable local BGE indexing. The existing Compose project runs PostgreSQL, Redis, RustFS, Qdrant, API, worker and frontend. Never remove volumes during an upgrade or rollback.
 
-Use [AGENTS.md](AGENTS.md) for the replacement architecture and [API.md](docs/API.md) for the Phase 1 API surface.
+Cloud research is disabled by default. Set `RESEARCH_CLOUD_ENABLED=true` only when a provider is configured. Each cloud request still requires explicit consent for the selected provider and documents. Store `GROQ_API_KEY` and `GEMINI_API_KEY` only in ignored `.env`; a nonempty key is not proof that it is valid. Phase 8 recorded Groq authentication rejection and Gemini unavailability. Recheck with one consented synthetic request after securely updating credentials. Do not paste keys into support requests.
+
+## Architecture and operations
+
+- [System architecture](docs/ARCHITECTURE.md)
+- [Hybrid search and frozen retrieval results](docs/HYBRID_SEARCH.md)
+- [Agent, tools and memory](docs/AGENT_MEMORY.md)
+- [Security and privacy](docs/SECURITY_AUDIT.md)
+- [Deployment, backup and rollback](docs/DEPLOYMENT_GUIDE.md)
+- [API surface](docs/API.md)
+- [Engineering and phase gates](AGENTS.md)
+
+## Evaluation and limitations
+
+Phase 8 reports the frozen benchmark, independent corpus design, software and browser evidence, unresolved live acceptance requirements, and resource measurements. Phase 9 includes ten copy-ready manual acceptance cases and the current deployment status. Offline tests do not establish genuine provider reasoning or production readiness.
 
 ## Recovery
 
-Keep the pre-v3 workspace archive and database dump private because they contain local configuration and application data. Extract workspace.tar.gz into a separate directory to recover the original checkout, including its Git history and uncommitted files. Run Docker Compose from the recovered checkout to rebuild the original application against the existing named volumes. Keep a single checkout serving the Compose project at a time.
-
-Restore postgres.dump into an isolated PostgreSQL 16 database with pg_restore --exit-on-error before attempting a disaster recovery restore. Normal application rollback can reuse the original database and object store because Phase 1 ships no schema changes. Keep the Compose volumes attached and avoid volume removal.
+Keep the pre-V3 workspace archive and database dump private. Extract the archive into a separate directory to recover its source and Git history. Restore a database dump to an isolated PostgreSQL database with `pg_restore --exit-on-error` before disaster recovery. Normal application rollback should keep the existing Docker volumes attached. Follow the [rollback guide](docs/DEPLOYMENT_GUIDE.md); never run `docker compose down -v` or delete data volumes.

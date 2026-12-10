@@ -15,3 +15,9 @@ The earlier [application audit](../SECURITY_AUDIT.md) covers Argon2id, HttpOnly 
 | Legacy API bearer revocation | FAIL | Bearer JWTs remain valid until expiration. Browser logout revokes the Redis session. |
 
 Consent applies only to the submitted question. Unchecking it or using a local mode prevents future cloud requests. Google receives question text and selected excerpts when consent is granted. Review [Gemini data terms](https://ai.google.dev/gemini-api/terms) before use with sensitive documents. Provider pricing and billing policy are properties of the Cloud project; the app does not activate billing or switch providers.
+
+## V3 privacy and deployment status
+
+The Phase 8 isolated API test confirmed the cloud boundary rejects payloads containing the RustFS access ID or secret, and scoped API tests denied five cross-user/foreign-scope operations. Structured traces were audited for protected payload fields and configured credential matches. These are test observations, not proof of complete secret or personal-data detection. Prompt-injection resistance, shared abuse controls, TLS and production least privilege remain open; see the [Phase 8 acceptance report](phase-8.md).
+
+Keep `.env`, PostgreSQL backups, object-store data and model/cache volumes private. Never run Compose with `down -v` or remove volumes during a routine release. Local loopback deployment is not hardened for internet exposure. Configure TLS termination, least-privilege network/database/object-store identities, shared rate limits, parser isolation, backups and tested restores before any production deployment. The current local rollout has not been applied because Docker Desktop is unavailable; see [Phase 9](phase-9.md).

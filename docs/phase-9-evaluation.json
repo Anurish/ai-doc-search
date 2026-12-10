@@ -1,0 +1,83 @@
+{
+  "phase": 9,
+  "branch": "documind-agentic-v3",
+  "recovery_checkpoint": "2c69724",
+  "classification": "DocuMind V3 Release Candidate",
+  "production_ready": false,
+  "deployment": {
+    "status": "PASS_LOCAL_DEPLOYMENT",
+    "target": "http://localhost:3000/app",
+    "frontend_http_status": 200,
+    "api_readiness": {"status": "ready", "database": "connected"},
+    "main_services": "all running; API, PostgreSQL, Redis health checks healthy",
+    "api_worker_image": "sha256:f039a7f025a941dd314b68fce3ca7d81981ba5d96b81cb3f53e9703fdbeb8823",
+    "frontend_image": "sha256:978742bd3b2bea87c091c26b9bab4caea345acc9cae8174689943f4de9e705be",
+    "backup_created": true,
+    "postgres_backup_sha256": "a766a6234fd2cafb7fc317b01c5af75d68a5fd7c9107822a32b3feb138948380",
+    "rustfs_backup_sha256": "3fbd49603d73f5e2def579e87508803a6aec12d86048f4d6baaa49fb6b80c681",
+    "rollback_images_tagged": true,
+    "volumes_deleted": false,
+    "note": "Two stopped PostgreSQL/RustFS service containers were recreated with their existing images and volumes before backups due to Compose config drift. Backups were captured after they were healthy."
+  },
+  "provider_configuration": {
+    "secrets_printed_or_committed": false,
+    "groq_last_live_result": "BLOCKED: prior Phase 8 credential authentication failure",
+    "gemini_last_live_result": "BLOCKED: prior Phase 8 provider_unavailable result",
+    "phase_9_live_calls": 0
+  },
+  "verification": {
+    "offline_results_reused": {
+      "backend_ruff": "PASS",
+      "python_312_pip_check": "PASS",
+      "frontend_lint": "PASS",
+      "frontend_typescript": "PASS",
+      "frontend_production_build": "PASS",
+      "frontend_offline_production_audit": "PASS: zero vulnerabilities",
+      "compose_config": "PASS"
+    },
+    "initial_broad_test_run": {
+      "status": "INVALID_ASYNC_CONFIGURATION",
+      "passed": 55,
+      "failed": 19,
+      "reason": "pytest-asyncio mode was not enabled in the ad hoc mounted test directory; async tests were rejected by the runner, not application assertions"
+    },
+    "targeted_previously_failing_linux_tests": {
+      "status": "PASS",
+      "passed": 22,
+      "failed": 0,
+      "duration_seconds": 17.92,
+      "command": "docker exec -w /tmp/phase9-tests -e PYTHONPATH=/app -e DOCUMIND_TEST_API=http://127.0.0.1:8000 documind-phase9-test-api-1 timeout 600s python -m pytest -p no:cacheprovider -o asyncio_mode=auto -q test_phase_five.py test_phase_four.py::test_semantic_memory_requires_the_turn_preference test_phase_four.py::test_consent_recovery_history_and_isolation test_phase_six.py::test_provider_failures_are_classified_and_bounded test_phase_six.py::test_timeout_during_corrective_research_preserves_verified_claim test_phase_six.py::test_credential_payload_blocked_before_provider_and_never_logged test_phase_six.py::test_injected_evidence_cannot_create_an_external_tool test_phase_six.py::test_durable_approval_decline_expiry_restart_and_conversation_deletion",
+      "warnings": "Five JWT warnings for the isolated 28-byte test HMAC secret; no failure"
+    },
+    "playwright": {
+      "execution_status": "NOT_RUN",
+      "workflows_discovered_previous": 14,
+      "reason": "User requested stopping the lengthy comprehensive run; existing browser workflow pass results are not claimed for Phase 9"
+    },
+    "runtime_logs": "PASS_LIMITED: recent main API logs show successful correlated readiness/health requests without exposed research content",
+    "provider_live_reasoning": "BLOCKED",
+    "full_cumulative_regression": "INCOMPLETE"
+  },
+  "process_and_cleanup": {
+    "active_test_process": false,
+    "two_old_host_node_processes": "already exited when inspected",
+    "obsolete_test_containers_removed": "Exited Phase 2-4 and Phase 7-8 containers removed without -v",
+    "empty_test_networks_removed": ["documind-phase2_default", "documind-phase3_default", "documind-phase4_default", "documind-phase7-verify_default"],
+    "volumes_removed": false
+  },
+  "manual_browser_ready": true,
+  "application_changes": [],
+  "evaluation_criteria_changed": false,
+  "manual_browser_cases": 10,
+  "remaining_release_gates": [
+    "Run the Phase 9 Playwright browser suite against the deployed main application and inspect console/network failures",
+    "Compare deployed data counts after rollout to the recorded pre-deployment counts",
+    "Update provider credentials securely and run independent live Groq/Gemini reasoning and held-out acceptance",
+    "Close the outstanding Phase 3-8 live acceptance requirements"
+  ],
+  "reproduction": {
+    "phase9_targeted_backend_regression": "docker exec -w /tmp/phase9-tests -e PYTHONPATH=/app -e DOCUMIND_TEST_API=http://127.0.0.1:8000 documind-phase9-test-api-1 timeout 600s python -m pytest -p no:cacheprovider -o asyncio_mode=auto -q [targeted nodes listed in this record]",
+    "main_ui": "http://localhost:3000/app",
+    "api_readiness": "http://localhost:8000/health/ready"
+  }
+}

@@ -1,0 +1,11 @@
+# Research agent and memory
+
+DocuMind uses one bounded LangGraph research flow with official LangChain Groq and Google Gemini integrations. The model chooses whether to use `hybrid_search`, `semantic_search`, `keyword_search`, `read_document_section`, `list_documents` or `calculator`, refine the objective, and synthesize or abstain. The API supplies trusted user, workspace, conversation and selected-document scope. The model cannot grant itself broader access. There are no question-specific handlers or competing research engines.
+
+Each turn starts with the current question. Prior questions may help resolve conversational references, while prior answers, old excerpts, calculations and hypothetical operands are not current-turn evidence. Evidence is retrieved again from the current authorized selection. Corrective retrieval uses bounded refinements and adjacent chunks; grounding validation checks source identity and claim references before storing a response. Calculations preserve user-input provenance.
+
+PostgreSQL stores conversation messages and LangGraph checkpoint progress, scoped by authenticated user, workspace, conversation and turn. Working state is rebuilt safely after interruption and cloud retries require fresh consent. Short-term conversation context, episodic outcomes and checkpoint recovery are separate from optional PostgreSQL semantic Store recall. Long-term semantic memory is off by default and requires an explicit per-submission preference. Clearing memory removes the conversation's semantic records and excludes earlier questions from future context without deleting visible conversation history.
+
+Research execution details and local traces use one correlation ID and report observed mode, model, tool calls, retrieval counts, citation checks, usage and outcome. Logs omit question text, document excerpts, provider payloads, credentials and private memory. LangSmith is optional; local structured traces are the default diagnostic source. Provider timeouts, quotas and credentials errors are returned as bounded outcomes, not raw exception payloads.
+
+See [Phase 3](phase-3.md) for graph and tool contracts, [Phase 4](phase-4.md) for memory decisions, [Phase 5](phase-5.md) for grounding, [Phase 7](phase-7.md) for browser observability, and [Phase 8](phase-8.md) for live acceptance blockers.

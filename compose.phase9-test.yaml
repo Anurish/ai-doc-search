@@ -1,0 +1,38 @@
+# Isolated test project for Phase 9. Uses separate data volumes and the
+# freshly built V3 images while sharing only the local model cache.
+services:
+  postgres:
+    ports: !override ["127.0.0.1:45433:5432"]
+  redis:
+    ports: !override ["127.0.0.1:46379:6379"]
+  qdrant:
+    ports: !override ["127.0.0.1:46333:6333"]
+  rustfs:
+    ports: !override ["127.0.0.1:49000:9000"]
+  migrate:
+    image: documind-api:local
+  api:
+    image: documind-api:local
+    ports: !override ["127.0.0.1:48300:8000"]
+    environment:
+      CORS_ORIGINS: http://127.0.0.1:43300
+      EMBEDDING_MODEL: BAAI/bge-small-en-v1.5
+      RESEARCH_CLOUD_ENABLED: "true"
+      GROQ_API_KEY: phase9-isolated-invalid-key
+      GEMINI_API_KEY: ""
+  worker:
+    image: documind-api:local
+    environment:
+      EMBEDDING_MODEL: BAAI/bge-small-en-v1.5
+  frontend:
+    image: documind-frontend:phase9-test
+    ports: !override ["127.0.0.1:43300:3000"]
+    build:
+      args:
+        NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:48300
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:48300
+volumes:
+  model_cache:
+    external: true
+    name: ai-document-research_model_cache

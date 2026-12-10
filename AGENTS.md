@@ -87,3 +87,13 @@ Preserve working functionality throughout development. Keep tests and expected r
 - Protect both configured object-store credential components at the existing cloud payload boundary. Verify denial and response redaction against the isolated API.
 - The recurring Phase 2 development MRR difference is explained by Qdrant 1.15.4 returning the recruiting query's equal-score passages in either order. Keep the evaluator and frozen hybrid ranking configuration intact, and report the observed order for the measured run.
 - Continue the controlled provider exception for independent verification and keep unresolved Phase 3–7 live checks open. Phase 8 release acceptance requires held-out factual, conversational, grounding and live completion evidence in addition to the security and browser gates.
+
+## Phase 9 local release preparation
+
+- Classify the candidate as DocuMind V3 Release Candidate until independently measured live acceptance targets pass. Offline software verification is not production readiness.
+- Before replacing existing services, verify the current Compose project and health, take and validate a recoverable PostgreSQL backup, back up original RustFS objects, and tag current API and frontend images. Keep every existing volume and account/document/conversation record. Do not merge, push, publish or deploy externally.
+- Keep services within the existing Compose application project. Remove only a test container/network whose project labels and data ownership are confirmed; never remove application volumes.
+- Verify running API and worker sources/build identity, frontend/API readiness, existing data counts, authentication, ingestion, hybrid retrieval, agent tools, memory, citation integrity, consent, security, execution traces and restart recovery after local rollout. Investigate runtime failures before accepting.
+- Keep provider keys in ignored local environment configuration. Never print, log or commit them. A configured key is not a validated key; use a consented synthetic provider smoke check and preserve blocked live acceptance when a provider is unavailable.
+- Document the ten manual browser acceptance questions with required synthetic sources and expected evidence. Do not add scenario-specific answer logic or adjust evaluation criteria.
+- Keep Phase 9's Docker deployment evidence distinct from browser and live-provider acceptance. The local application can be manually testable while the Release Candidate remains short of production readiness. Record any shortened or interrupted regression run and never describe it as the complete cumulative suite.
