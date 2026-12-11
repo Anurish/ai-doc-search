@@ -449,7 +449,9 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
             args = call["args"]
             result = {"error": "Tool budget exhausted"}
             is_search = isinstance(name, str) and (
-                name.endswith("_search") or name == "read_document_section"
+                name.endswith("_search") or name in {
+                    "read_document_section", "get_related_documents", "get_entity_relationships",
+                }
             )
             invoked = False
             if tool_calls < settings.research_tool_calls and stalled < 2:
@@ -464,13 +466,19 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                         key = json.dumps([
                             name, " ".join(str(args.get("query", "")).casefold().split()),
                             args.get("document_id"), args.get("page"), args.get("section"),
-                            args.get("limit", 5), args.get("as_of"),
+                            args.get("limit", 5), args.get("as_of"), args.get("entity"), args.get("depth"),
                         ], sort_keys=True)
                     if name == "read_document_section" and str(args.get("source_id")) not in evidence:
                         result = {"error": (
                             "Read neighbors using a source_id from this turn. For a document ID, "
                             "search with that ID in the document_id argument first."
                         )}
+                    elif name == "propose_inferred_relationship" and (
+                        str(args.get("source_id")) not in evidence
+                        or not isinstance(args.get("excerpt"), str)
+                        or args["excerpt"] not in evidence[str(args["source_id"])]["text"]
+                    ):
+                        result = {"error": "Use an exact excerpt from research evidence retrieved in this turn"}
                     elif key is not None and (
                         key in searches or len(searches) >= settings.research_search_attempts
                     ):

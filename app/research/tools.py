@@ -1,15 +1,21 @@
 from datetime import date
 from decimal import Decimal, DecimalException
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from fastapi import HTTPException
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 
 from app.api.routes.retrieval import Scope, Search, Section, scoped_documents
 from app.api.routes.retrieval import search_documents, section_sources
+from app.api.routes.graph import GraphArguments, GraphSearch, graph_search
+from app.core.config import get_settings
 from app.document_policy import PolicyMetadata
+from app.indexing.relationships import parse_entity
+from app.models.documents import DocumentChunk, DocumentRelationship
 
 
 class SearchArguments(BaseModel):
@@ -39,6 +45,32 @@ class VersionArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     document_family_id: UUID | None = None
+
+
+class GraphToolArguments(GraphArguments):
+    model_config = ConfigDict(extra="forbid")
+
+
+class EntityArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    entity: str = Field(min_length=1, max_length=200, pattern=r"\S")
+    as_of: date | None = None
+
+
+class RelatedDocumentArguments(EntityArguments):
+    depth: int = Field(default=2, ge=1, le=3)
+
+
+class InferredRelationshipArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_id: UUID
+    left: str = Field(min_length=1, max_length=200)
+    right: str = Field(min_length=1, max_length=200)
+    kind: Literal["REFERENCES", "SUPERSEDES", "REQUIRES", "DEPENDS_ON", "EXCEPTION_TO",
+                  "APPLIES_TO", "DEFINED_IN", "AMENDS", "CONTRADICTS"]
+    excerpt: str = Field(min_length=1, max_length=600)
 
 
 class EmptyArguments(BaseModel):
@@ -74,7 +106,7 @@ def calculate(operation: str, left: Operand, right: Operand) -> str:
         raise ValueError("Arithmetic is undefined for these operands") from exc
 
 
-def build_tools(organization, workspace, user, session, document_ids):
+def build_tools(organization, workspace, user, session, document_ids, *, allow_inference=False):
     scope = Scope(document_ids=document_ids)
     context = (user, session)
 
@@ -133,6 +165,45 @@ def build_tools(organization, workspace, user, session, document_ids):
             "truncated": len(versions) > 25 or len(overlaps) > 25,
         }
 
+    async def graph_evidence(**arguments):
+        result = await graph_search(organization, workspace, GraphSearch(
+            document_ids=document_ids, **arguments,
+        ), *context)
+        if result.ambiguous_entity:
+            return {"error": "The selected documents contain multiple matches for this entity"}
+        relationships = {}
+        for path in result.paths:
+            edge = path[-1]
+            relationships.setdefault(edge.source.source_id, []).append({
+                "left": edge.left, "right": edge.right, "kind": edge.kind,
+                "verified": edge.verified, "evidence": edge.excerpt,
+                "path_sources": [str(step.source.source_id) for step in path],
+            })
+        return [{**item.model_dump(mode="json", exclude={"policy_metadata": {"supersedes_id"}}),
+                 "relationships": relationships.get(item.source_id, [])[:6]} for item in result.sources]
+
+    async def entity_relationships(entity, as_of=None):
+        return await graph_evidence(entity=entity, as_of=as_of, depth=1)
+
+    async def propose_relationship(source_id, left, right, kind, excerpt):
+        documents = await scoped_documents(scope, organization, workspace, *context)
+        chunk = await session.scalar(select(DocumentChunk).where(
+            DocumentChunk.id == source_id, DocumentChunk.document_id.in_(documents),
+        ))
+        endpoints = [parse_entity(label) for label in (left, right)]
+        if (chunk is None or excerpt not in chunk.content or any(endpoint is None for endpoint in endpoints)):
+            return {"error": "Use typed entities and an exact excerpt from a selected source"}
+        first, second = endpoints
+        if (first[0] == second[0] or any(len(key) > 255 or label.casefold() not in excerpt.casefold()
+                                         for key, label in endpoints)):
+            return {"error": "Both distinct entity names must appear in the exact excerpt"}
+        edge_id = uuid5(chunk.id, repr((first, second, kind, excerpt, "inferred")))
+        await session.execute(insert(DocumentRelationship).values(
+            id=edge_id, chunk_id=chunk.id, left_key=first[0], right_key=second[0],
+            left_label=first[1], right_label=second[1], kind=kind, excerpt=excerpt, verified=False,
+        ).on_conflict_do_nothing(index_elements=[DocumentRelationship.id]))
+        return {"relationship_id": str(edge_id), "verified": False, "source_id": str(source_id)}
+
     async def calculator(operation, left, right):
         await scoped_documents(scope, organization, workspace, *context)
         left = Operand.model_validate(left)
@@ -142,7 +213,7 @@ def build_tools(organization, workspace, user, session, document_ids):
             "left": left.model_dump(mode="json"), "right": right.model_dump(mode="json"),
         }
 
-    return [
+    tools = [
         search_tool("hybrid", "Primary search. Find relevant passages using BGE and BM25 with RRF."),
         search_tool("semantic", "Find passages by meaning, including conceptual paraphrases."),
         search_tool("keyword", "Find passages with exact terminology, identifiers or names."),
@@ -151,6 +222,19 @@ def build_tools(organization, workspace, user, session, document_ids):
         StructuredTool.from_function(
             coroutine=get_versions, name="get_document_versions", args_schema=VersionArguments,
             description="Inspect selected policy versions and overlapping validity. Retrieve passages from each version before comparing their policies.",
+        ),
+        StructuredTool.from_function(
+            coroutine=graph_evidence, name="graph_search", args_schema=GraphToolArguments,
+            description="Discover explicitly connected evidence through up to three graph hops. "
+            "Use a natural query for hybrid discovery, or an exact entity such as 'form: Travel Request'.",
+        ),
+        StructuredTool.from_function(
+            coroutine=graph_evidence, name="get_related_documents", args_schema=RelatedDocumentArguments,
+            description="Find related selected documents and the evidence for their connections to an exact entity.",
+        ),
+        StructuredTool.from_function(
+            coroutine=entity_relationships, name="get_entity_relationships", args_schema=EntityArguments,
+            description="Read direct relationships and provenance for an exact entity. Only one hop is returned.",
         ),
         StructuredTool.from_function(
             coroutine=read_section, name="read_document_section", args_schema=SectionArguments,
@@ -166,6 +250,13 @@ def build_tools(organization, workspace, user, session, document_ids):
             "previous calculation ID or explicit mathematical constant for each operand.",
         ),
     ]
+    if allow_inference and get_settings().research_graph_inference_enabled:
+        tools.append(StructuredTool.from_function(
+            coroutine=propose_relationship, name="propose_inferred_relationship", args_schema=InferredRelationshipArguments,
+            description="Optionally save a tentative entity relationship supported by an exact excerpt from this turn. "
+            "An inferred relationship is never verified and cannot establish a policy or advance traversal.",
+        ))
+    return tools
 
 
 async def invoke_tool(tool: StructuredTool, arguments: dict):

@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.chunking.chunker import chunk_text
 from app.core.config import get_settings
 from app.embeddings.providers import EmbeddingProvider
+from app.indexing.relationships import replace_relationships
 from app.models.documents import Document, DocumentChunk, ExtractedSection
 
 
@@ -84,6 +85,8 @@ async def generate_document_chunks(
 
     for record in existing.values():
         await session.delete(record)
+    await session.flush()
+    await replace_relationships(session, document, document_chunks)
     if commit:
         await session.commit()
     else:

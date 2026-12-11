@@ -481,7 +481,8 @@ async def chat(
                 use_semantic=request.semantic_memory is not False,
                 on_semantic_lookup=record_semantic_lookup,
             )
-        tools = build_tools(organization_id, workspace_id, user, session, scope.document_ids)
+        tools = build_tools(organization_id, workspace_id, user, session, scope.document_ids,
+                            allow_inference=request.extract_graph_relationships)
         prefix = f"{user.id}:{workspace_id}:{conversation_id}:{request_id}:"
         previous_checkpoint = await session.scalar(text(
             "SELECT EXISTS (SELECT 1 FROM checkpoints WHERE starts_with(thread_id, :prefix))"

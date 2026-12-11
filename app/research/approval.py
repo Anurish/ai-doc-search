@@ -46,6 +46,8 @@ def submission(request: ChatRequest):
         payload.append(sorted(categories))
     if request.semantic_memory is not None:
         payload.append({"semantic_memory": request.semantic_memory})
+    if request.extract_graph_relationships:
+        payload.append({"extract_graph_relationships": True})
     digest = sha256(json.dumps(payload, ensure_ascii=False).encode()).hexdigest()
     return provider, documents, categories, digest
 

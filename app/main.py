@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.dependencies import get_current_user
 from app.api.routes.retrieval import router as retrieval_router
+from app.api.routes.graph import router as graph_router
 from app.api.routes.health import router as health_router
 from app.api.routes.auth import router as auth_router
 from app.api.routes.organizations import router as organizations_router
@@ -70,6 +71,7 @@ protected_router.include_router(organizations_router)
 protected_router.include_router(workspaces_router)
 protected_router.include_router(documents_router)
 protected_router.include_router(retrieval_router)
+protected_router.include_router(graph_router)
 protected_router.include_router(conversations_router)
 protected_router.include_router(workflows_router)
 protected_router.include_router(platform_router)

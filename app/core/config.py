@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-5.4-mini"
     research_json_providers: str = ""
     research_synthetic_traces: bool = False
+    research_graph_inference_enabled: bool = False
     research_provider_calls: int = Field(default=7, ge=2, le=20)
     research_tool_calls: int = Field(default=10, ge=1, le=30)
     research_search_attempts: int = Field(default=7, ge=1, le=20)

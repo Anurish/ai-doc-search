@@ -1,7 +1,7 @@
 from enum import Enum
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, Boolean, ForeignKey, Integer, String, Uuid, false
+from sqlalchemy import BigInteger, Boolean, ForeignKey, Integer, String, Uuid, false, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -38,6 +38,7 @@ class Document(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(String(20), nullable=False)
     policy_metadata: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     policy_sync_pending: Mapped[bool] = mapped_column(Boolean, server_default=false(), nullable=False)
+    graph_index_version: Mapped[int] = mapped_column(Integer, server_default=text("0"), nullable=False)
 
 
 class DocumentVersion(Base, TimestampMixin):
@@ -97,3 +98,17 @@ class DocumentChunk(Base, TimestampMixin):
     embedding_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
     embedding_dimensions: Mapped[int | None] = mapped_column(Integer, nullable=True)
     embedding: Mapped[list[float] | None] = mapped_column(JSONB, nullable=True)
+
+
+class DocumentRelationship(Base):
+    __tablename__ = "document_relationships"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    chunk_id: Mapped[UUID] = mapped_column(ForeignKey("document_chunks.id", ondelete="CASCADE"), index=True)
+    left_key: Mapped[str] = mapped_column(String(255), index=True)
+    right_key: Mapped[str] = mapped_column(String(255), index=True)
+    left_label: Mapped[str] = mapped_column(String(240))
+    right_label: Mapped[str] = mapped_column(String(240))
+    kind: Mapped[str] = mapped_column(String(20))
+    excerpt: Mapped[str] = mapped_column(String(600))
+    verified: Mapped[bool] = mapped_column(Boolean)

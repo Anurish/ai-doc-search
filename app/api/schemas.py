@@ -190,6 +190,7 @@ class ChatRequest(BaseModel):
     request_id: UUID | None = None
     mode: Literal["auto", "basic", "semantic", "agent"] = "auto"
     allow_cloud: bool = False
+    extract_graph_relationships: bool = False
     offer_cloud_consent: bool = False
     cloud_providers: list[Literal["gemini", "groq", "openai"]] = Field(default_factory=list, max_length=3)
     question: str = Field(min_length=1, max_length=4000)
