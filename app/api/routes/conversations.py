@@ -13,8 +13,8 @@ from sqlalchemy.orm import selectinload
 from app.api.dependencies import get_current_user
 from app.api.routes.documents import require_workspace_access
 from app.api.schemas import (
-    ChatRequest, ConversationCreate, ConversationResponse, ExecutionTrace, MessageResponse,
-    ResearchApprovalResponse,
+    AutomaticResearchPlan, ChatRequest, ConversationCreate, ConversationResponse, ExecutionTrace,
+    MessageResponse, ResearchApprovalResponse,
 )
 from app.api.routes.retrieval import (
     Scope, Search, Source, scoped_documents, search_documents, validate_citation_sources,
@@ -23,7 +23,7 @@ from app.core.config import get_settings
 from app.core.database import get_db_session
 from app.embeddings.providers import LocalEmbeddingProvider
 from app.models.conversations import Citation, Conversation, Message, ResearchConsent
-from app.models.documents import Document, DocumentStatus
+from app.models.documents import Document, DocumentChunk, DocumentStatus
 from app.models.identity import User
 from app.models.platform import AuditLog
 from app.research.approval import (
@@ -32,6 +32,7 @@ from app.research.approval import (
 from app.research.checkpoints import research_checkpointer
 from app.research.graph import calculation_sources, run_research
 from app.research.memory import conversation_context, forget_semantic_memory
+from app.research.local_evidence import render_local_findings, select_local_evidence
 from app.research.provider_policy import PrivateProviderPayload, protect_provider_payload
 from app.research.providers import configured_providers, provider_model
 from app.research.tools import build_tools
@@ -242,6 +243,52 @@ async def prepare_research(
     )
 
 
+@router.post(CONVERSATION_PATH + "/research-plan", response_model=AutomaticResearchPlan)
+async def plan_automatic_research(
+    organization_id: UUID, workspace_id: UUID, conversation_id: UUID, request: ChatRequest,
+    http_request: Request, user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> AutomaticResearchPlan:
+    if request.mode != "auto" or request.request_id is None or request.approval_id is not None:
+        raise HTTPException(422, "An automatic research plan requires a fresh request ID")
+    await require_workspace_access(organization_id, workspace_id, user, session)
+    await require_conversation(organization_id, workspace_id, conversation_id, user, session)
+    scope = Scope(document_ids=request.document_ids or [])
+    documents = await scoped_documents(scope, organization_id, workspace_id, user, session)
+    if set(documents) != set(scope.document_ids):
+        raise HTTPException(403, "Selected document scope changed")
+    retrieved = await search_documents(
+        organization_id, workspace_id,
+        Search(document_ids=scope.document_ids, query=request.question[:1000], strategy="hybrid", limit=5),
+        user, session,
+    ) if scope.document_ids else []
+    from app.indexing.hybrid import BGE
+    local = await select_local_evidence(
+        request.question, retrieved, LocalEmbeddingProvider(model_name=BGE),
+    )
+    logger.info("%s", json.dumps({
+        "correlation_id": http_request.state.correlation_id,
+        "event": "automatic_local_plan", "retrieval": "hybrid",
+        "retrieved": len(retrieved), "focused_findings": len(local.findings),
+        "embedding_ranked": local.embedding_used, "evidence_sufficient": local.sufficient,
+    }))
+    approval = None
+    providers = configured_providers(get_settings())
+    if not local.sufficient and len(request.cloud_providers) == 1 and request.cloud_providers[0] in providers:
+        agent_request = request.model_copy(update={
+            "mode": "agent", "allow_cloud": True,
+            "cloud_data_categories": request.cloud_data_categories or {
+                "question", "document_evidence", "earlier_questions",
+            },
+        })
+        approval = await prepare_research(
+            organization_id, workspace_id, conversation_id, agent_request, user, session,
+        )
+    return AutomaticResearchPlan(
+        sufficient=local.sufficient,
+        source_ids=list(dict.fromkeys(item.source_id for item in retrieved)),
+        approval=approval,
+    )
 @router.delete(CONVERSATION_PATH + "/research-approval/{request_id}", status_code=204)
 async def decline_research(
     organization_id: UUID, workspace_id: UUID, conversation_id: UUID, request_id: UUID,
@@ -326,6 +373,7 @@ async def chat(
     notice = None
     details = []
     calls = 0
+    completion = "complete"
     local_request_digest = None
     correlation_id = http_request.state.correlation_id
     history = ()
@@ -378,6 +426,7 @@ async def chat(
     )
 
     if request.mode == "agent":
+        mode = "agent"
         if not request.allow_cloud:
             raise HTTPException(status_code=403, detail="Approve one provider for this request")
         if request.cloud_data_categories is not None and request.approval_id is None:
@@ -494,23 +543,50 @@ async def chat(
             notice = "Some findings could not be verified from the selected evidence."
         elif completion != "complete":
             notice = "Agentic research could not be completed. " + completion.replace("_", " ").capitalize() + "."
-        if completion not in ("complete", "partial") and sources:
-            paragraphs.append("**Retrieved evidence (not synthesized):**")
-            for index, source in enumerate(sources, 1):
-                location = f" · Page {source.page}" if source.page is not None else ""
-                paragraphs.append(
-                    f"**{source.document_name}{location}** [{index}]\n{source.text}"
+        if completion not in ("complete", "partial"):
+            if not evidence and scope.document_ids:
+                fallback_sources = await search_documents(
+                    organization_id, workspace_id,
+                    Search(document_ids=scope.document_ids, query=question[:1000], strategy="hybrid", limit=5),
+                    user, session,
                 )
-        content = "\n\n".join(paragraphs) or (
-            "No provider-produced answer was returned."
-            if notice else "The selected evidence did not establish an answer."
-        )
-        mode = "agent"
+                evidence_event = {"label": "hybrid_search", "status": "executed",
+                                  "retrieved": len(fallback_sources), "discovered": len(fallback_sources)}
+                observed["events"].append(evidence_event)
+                trace_event(evidence_event)
+            else:
+                fallback_sources = [Source.model_validate(item) for item in evidence.values()]
+            from app.indexing.hybrid import BGE
+            local_evidence = await select_local_evidence(
+                question, fallback_sources, LocalEmbeddingProvider(model_name=BGE),
+            )
+            sources = local_evidence.sources
+            paragraphs = [render_local_findings(local_evidence)] if local_evidence.findings else []
+            if local_evidence.findings:
+                notice += " Relevant local evidence is shown; it has not been synthesized." if notice else (
+                    "Agentic research did not complete. Relevant local evidence is shown without synthesis."
+                )
+            else:
+                notice += " No relevant local evidence was found in the selected documents." if notice else (
+                    "Agentic research did not complete, and no relevant local evidence was found."
+                )
+            compression_event = {
+                "label": "local_evidence_compression", "status": "executed",
+                "findings": len(local_evidence.findings), "embedding_ranked": local_evidence.embedding_used,
+                "sufficient": local_evidence.sufficient,
+            }
+            observed["events"].append(compression_event)
+            trace_event({"event": "research_step", **compression_event})
+            content = "\n\n".join(paragraphs) or "The selected documents did not establish this answer."
+            mode = "agent"
+        else:
+            content = "\n\n".join(paragraphs) or "The selected evidence did not establish an answer."
     else:
         mode = "semantic" if request.mode == "semantic" else "basic"
         if request.request_id is not None:
             local_request_digest = sha256(json.dumps([
                 question, mode, sorted(set(map(str, scope.document_ids))), request.limit,
+                sorted(map(str, request.planned_source_ids or [])), request.automatic_fallback,
             ]).encode()).hexdigest()
             await require_conversation(
                 organization_id, workspace_id, conversation_id, user, session, lock=True,
@@ -522,31 +598,61 @@ async def chat(
                 if audit["local_request_digest"] != local_request_digest:
                     raise HTTPException(409, "The request ID belongs to a different submission")
                 return await replay(UUID(audit["message_id"]), audit)
-        sources = await search_documents(
-            organization_id, workspace_id,
-            Search(document_ids=scope.document_ids, query=question[:1000],
-                   strategy="semantic" if mode == "semantic" else "hybrid", limit=request.limit),
-            user, session,
-        )
-        if sources:
-            content = "\n\n".join([
-                "Relevant passages from the selected documents:",
-                *(
-                    f"**{source.document_name}"
-                    f"{f' · Page {source.page}' if source.page is not None else ''}** [{index}]\n"
-                    f"{source.text}"
-                    for index, source in enumerate(sources, 1)
-                ),
-            ])
+        if request.planned_source_ids is not None:
+            authorized_documents = await authorize()
+            chunk_rows = await session.scalars(select(DocumentChunk).where(
+                DocumentChunk.id.in_(request.planned_source_ids),
+                DocumentChunk.document_id.in_(authorized_documents),
+            )) if request.planned_source_ids else []
+            chunks = list(chunk_rows)
+            if {item.id for item in chunks} != set(request.planned_source_ids):
+                raise HTTPException(403, "Planned evidence is outside the selected document scope")
+            retrieved_sources = [Source(
+                source_id=chunk.id, document_id=chunk.document_id,
+                document_name=authorized_documents[chunk.document_id].original_filename,
+                page=chunk.page_number, section=chunk.section_name,
+                text=chunk.content, position=chunk.position,
+            ) for chunk in chunks]
         else:
-            content = "No matching excerpts in the selected documents."
-        completion = "complete"
+            retrieved_sources = await search_documents(
+                organization_id, workspace_id,
+                Search(document_ids=scope.document_ids, query=question[:1000],
+                       strategy="semantic" if mode == "semantic" else "hybrid", limit=request.limit),
+                user, session,
+            ) if scope.document_ids else []
+        from app.indexing.hybrid import BGE
+        local_evidence = await select_local_evidence(
+            question, retrieved_sources, LocalEmbeddingProvider(model_name=BGE),
+        )
+        sources = local_evidence.sources
+        content = render_local_findings(local_evidence)
+        if request.automatic_fallback == "user_declined":
+            notice = "Cloud research was declined. Showing only relevant local evidence."
+            completion = "partial"
+        elif request.automatic_fallback == "approval_expired":
+            notice = "Cloud approval expired. Showing only relevant local evidence."
+            completion = "partial"
+        elif request.automatic_fallback == "provider_unavailable":
+            notice = "Automatic Agentic Research is unavailable. Showing relevant local evidence without synthesis."
+            completion = "partial"
+        elif not local_evidence.sufficient:
+            notice = "The selected documents do not establish a complete answer."
+            completion = "partial"
+        else:
+            completion = "complete"
         strategy = "semantic" if mode == "semantic" else "hybrid"
         if scope.document_ids:
             event = {"label": strategy + "_search", "status": "executed",
-                     "retrieved": len(sources), "discovered": len(sources)}
+                     "retrieved": len(retrieved_sources), "discovered": len(retrieved_sources)}
             observed["events"].append(event)
             trace_event({"event": "research_step", **event})
+        compression_event = {
+            "label": "local_evidence_compression", "status": "executed",
+            "findings": len(local_evidence.findings), "embedding_ranked": local_evidence.embedding_used,
+            "sufficient": local_evidence.sufficient,
+        }
+        observed["events"].append(compression_event)
+        trace_event({"event": "research_step", **compression_event})
 
     conversation = await require_conversation(
         organization_id, workspace_id, conversation_id, user, session, lock=True,
@@ -573,7 +679,7 @@ async def chat(
         citations=[
             Citation(document_id=source.document_id, chunk_id=source.source_id,
                      document_name=source.document_name, page_number=source.page,
-                     section_name=source.section, excerpt=source.text[:1400],
+                     section_name=source.section, excerpt=source.text,
                      created_at=cited_at + timedelta(microseconds=index))
             for index, source in enumerate(sources)
         ],

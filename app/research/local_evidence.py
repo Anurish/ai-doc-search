@@ -1,0 +1,265 @@
+import re
+from dataclasses import dataclass
+from math import sqrt
+from typing import Protocol
+
+from app.api.routes.retrieval import Source
+
+
+class QueryEmbeddingProvider(Protocol):
+    async def embed(self, texts: list[str], *, query: bool = False) -> list[list[float]]: ...
+
+
+@dataclass(frozen=True)
+class Finding:
+    source_id: str
+    text: str
+    score: float
+
+
+@dataclass(frozen=True)
+class LocalEvidence:
+    findings: list[Finding]
+    sources: list[Source]
+    sufficient: bool
+    embedding_used: bool
+
+
+_STOP = {
+    "a", "about", "after", "all", "an", "and", "are", "as", "at", "be", "before",
+    "by", "can", "company", "does", "do", "for", "from", "get", "has", "have", "how",
+    "i", "in", "into", "is", "it", "may", "must", "of", "on", "or", "our", "paid",
+    "per", "required", "should", "the", "their", "them", "there", "this", "to", "under",
+    "was", "what", "when", "which", "who", "why", "with", "would", "you", "employee",
+    "employees", "person", "people", "individual", "duty", "duties", "perform", "performs",
+    # Broad neighboring-section terms should not make an adjacent rule appear
+    # to answer a query that asks about a specific expense or policy topic.
+    "business", "busines", "travel",
+}
+_TOKEN = re.compile(r"[a-z0-9]+(?:['’-][a-z0-9]+)?", re.IGNORECASE)
+_SENTENCE = re.compile(r"(?<=[.!?;])\s+|\n+")
+_HEADING = re.compile(r"^\d+(?:\.\d+)*[.)]?\s+.{2,120}$")
+
+
+def _tokens(text: str) -> set[str]:
+    normalized = set()
+    for match in _TOKEN.finditer(text):
+        token = match.group().lower().replace("’", "'")
+        if token.endswith("'s"):
+            token = token[:-2]
+        elif token.endswith("ibility") and len(token) > 9:
+            token = token[:-7] + "ible"
+        elif token.endswith("ies") and len(token) > 5:
+            token = token[:-3] + "y"
+        elif token.endswith("ic") and len(token) > 7:
+            token = token[:-2]
+        elif token.endswith("s") and len(token) > 4:
+            token = token[:-1]
+        normalized.add(token)
+    return normalized - _STOP
+
+
+def _cosine(left: list[float], right: list[float]) -> float:
+    denominator = sqrt(sum(value * value for value in left) * sum(value * value for value in right))
+    return sum(a * b for a, b in zip(left, right, strict=True)) / denominator if denominator else 0.0
+
+
+def _candidate_sentences(source: Source) -> list[tuple[str | None, str]]:
+    heading = source.section
+    candidates: list[tuple[str | None, str]] = []
+    for line in source.text.splitlines():
+        line = " ".join(line.split()).strip()
+        if not line:
+            continue
+        if len(line) <= 120 and _HEADING.fullmatch(line) and not line.endswith((".", "?", "!")):
+            heading = line
+            continue
+        for sentence in _SENTENCE.split(line):
+            sentence = sentence.strip(" \t-*•")
+            if sentence:
+                candidates.append((heading, sentence))
+    return candidates
+
+
+def _context_window(candidates: list[tuple[Source, str | None, str]], index: int) -> list[int]:
+    """Return a small same-source, same-section window around a sentence.
+
+    Search chunks often split a single policy rule across adjacent sentences (for
+    example, a reimbursement cap followed by an exclusion or expiry). Keeping a
+    one-sentence window lets BGE rank the rule in context without turning a page
+    into the answer.
+    """
+    source, heading, _ = candidates[index]
+    indices = [index]
+    for neighbor in (index - 1, index + 1):
+        if 0 <= neighbor < len(candidates):
+            other_source, other_heading, _ = candidates[neighbor]
+            if other_source.source_id == source.source_id and other_heading == heading:
+                indices.append(neighbor)
+    return sorted(indices)
+
+
+async def select_local_evidence(
+    question: str,
+    sources: list[Source],
+    embedder: QueryEmbeddingProvider | None,
+    *,
+    max_findings: int = 5,
+) -> LocalEvidence:
+    candidates = [
+        (source, heading, sentence)
+        for source in sources
+        for heading, sentence in _candidate_sentences(source)
+    ]
+    if not candidates:
+        return LocalEvidence([], [], False, False)
+
+    query_terms = _tokens(question)
+    focal_terms = {term for term in query_terms if len(term) >= 6}
+    question_vector = None
+    vectors: list[list[float]] = []
+    context_vectors: list[list[float]] = []
+    contexts = [_context_window(candidates, index) for index in range(len(candidates))]
+    context_texts = [
+        " ".join(filter(None, (candidates[index][1], *(candidates[item][2] for item in window))))
+        for index, window in enumerate(contexts)
+    ]
+    embedding_used = False
+    if embedder is not None:
+        try:
+            query_vectors = await embedder.embed([question], query=True)
+            # Keep sentence vectors free of heading text. Headings still inform
+            # the query-window score, but must not make every neighboring rule
+            # under a broad heading appear semantically related.
+            passage_texts = [sentence for _, _, sentence in candidates]
+            vectors = await embedder.embed(passage_texts, query=False)
+            context_vectors = await embedder.embed(context_texts, query=False)
+            if query_vectors and len(vectors) == len(candidates) and len(context_vectors) == len(candidates):
+                question_vector = query_vectors[0]
+                embedding_used = True
+        except (RuntimeError, ValueError, OSError):
+            vectors = []
+            question_vector = None
+
+    ranked: list[tuple[float, float, float, Source, str | None, str, set[str], list[int], int]] = []
+    for index, (source, heading, sentence) in enumerate(candidates):
+        window = contexts[index]
+        context_terms = set().union(*(_tokens(candidates[item][2]) for item in window))
+        overlap = query_terms & context_terms
+        lexical = len(overlap) / max(1, len(query_terms))
+        semantic = _cosine(question_vector, vectors[index]) if question_vector is not None else 0.0
+        contextual_semantic = (
+            _cosine(question_vector, context_vectors[index]) if question_vector is not None else 0.0
+        )
+        # A semantic match helps rank paraphrases but cannot establish local support on its own.
+        score = 0.68 * max(semantic, contextual_semantic) + 0.32 * lexical if embedding_used else lexical
+        ranked.append((score, max(semantic, contextual_semantic), lexical, source, heading, sentence, overlap, window, index))
+    ranked.sort(key=lambda row: (row[0], row[2], row[1]), reverse=True)
+
+    selected = []
+    covered_terms: set[str] = set()
+    seen = set()
+    rendered_sentence_indices: set[int] = set()
+    for row in ranked:
+        score, semantic, lexical, source, heading, sentence, overlap, window, sentence_index = row
+        identity = (source.source_id, sentence)
+        if identity in seen:
+            continue
+        if not overlap:
+            continue
+        direct_overlap = query_terms & _tokens(sentence)
+        anchored_neighbor = False
+        if embedding_used:
+            for neighbor_index in window:
+                if neighbor_index == sentence_index:
+                    continue
+                neighbor_overlap = query_terms & _tokens(candidates[neighbor_index][2])
+                if neighbor_overlap and _cosine(vectors[sentence_index], vectors[neighbor_index]) >= 0.50:
+                    anchored_neighbor = True
+                    break
+        if not direct_overlap and not anchored_neighbor:
+            continue
+        if embedding_used and semantic < 0.55:
+            continue
+        if not embedding_used and lexical < 0.18:
+            continue
+        # Include only neighbors that are part of the same query-relevant rule.
+        # A semantic relationship to the focal sentence or a query term anchor
+        # protects short exclusions/deadlines without sweeping in nearby topics.
+        chosen_sentences = [(sentence_index, sentence)]
+        for neighbor_index in window:
+            neighbor = candidates[neighbor_index][2]
+            if neighbor == sentence:
+                continue
+            neighbor_terms = _tokens(neighbor)
+            neighbor_overlap = query_terms & neighbor_terms
+            related = False
+            if embedding_used:
+                # Relate neighbors to the focal clause, not only to the query:
+                # broad-topic query similarity can otherwise pull in a nearby
+                # but distinct rule (for example, overnight-trip approval).
+                related = _cosine(vectors[sentence_index], vectors[neighbor_index]) >= 0.50
+            if neighbor_overlap or related:
+                chosen_sentences.append((neighbor_index, neighbor))
+        excerpt_coverage = query_terms & set().union(*(_tokens(text) for _, text in chosen_sentences))
+        new_indices = {index for index, _ in chosen_sentences} - rendered_sentence_indices
+        if not new_indices:
+            continue
+        extends_selected_rule = bool(rendered_sentence_indices.intersection(window)) and any(
+            query_terms & _tokens(candidates[index][2]) for index in new_indices
+        )
+        if selected and not (excerpt_coverage - covered_terms) and not extends_selected_rule and score < selected[0][0] * 0.88:
+            continue
+        prefix = f"{heading}: " if heading and heading.lower() not in sentence.lower() else ""
+        new_text = (text for index, text in sorted(chosen_sentences) if index in new_indices)
+        excerpt = (prefix + " ".join(dict.fromkeys(new_text))).strip()
+        selected.append((score, semantic, source, excerpt, excerpt_coverage))
+        covered_terms.update(excerpt_coverage)
+        rendered_sentence_indices.update(index for index, _ in chosen_sentences)
+        seen.add(identity)
+        if len(selected) >= max_findings:
+            break
+
+    if not selected:
+        return LocalEvidence([], [], False, embedding_used)
+
+    maximum_semantic = max(item[1] for item in selected)
+    coverage = len(covered_terms & query_terms) / max(1, len(query_terms))
+    focal_coverage = len(covered_terms & focal_terms) / max(1, len(focal_terms))
+    has_lexical_anchor = bool(covered_terms & query_terms)
+    # The exact-term check prevents a nearby topic (such as annual leave) from
+    # being presented as evidence for a distinct, unmentioned topic (such as maternity leave).
+    if embedding_used:
+        sufficient = has_lexical_anchor and maximum_semantic >= 0.48 and (
+            coverage >= 0.42 or (coverage >= 0.14 and focal_coverage >= 0.16 and maximum_semantic >= 0.68)
+        )
+    else:
+        sufficient = has_lexical_anchor and coverage >= 0.42 and focal_coverage >= 0.25
+
+    if not sufficient and focal_terms and not (covered_terms & focal_terms):
+        # Do not present adjacent evidence from a neighboring topic as a fallback answer.
+        selected = []
+
+    findings = [Finding(str(source.source_id), excerpt, score) for score, _, source, excerpt, _ in selected]
+    used_ids = set()
+    selected_sources = []
+    for _, _, source, _, _ in selected:
+        if source.source_id not in used_ids:
+            selected_sources.append(source)
+            used_ids.add(source.source_id)
+    return LocalEvidence(findings, selected_sources, sufficient, embedding_used)
+
+
+def render_local_findings(evidence: LocalEvidence) -> str:
+    if not evidence.findings:
+        return "The selected documents did not establish this answer."
+    excerpts_by_source: dict[str, list[str]] = {}
+    for finding in evidence.findings:
+        excerpts_by_source.setdefault(finding.source_id, []).append(finding.text)
+    lines = ["Relevant findings from the selected documents:" if evidence.sufficient
+             else "Relevant evidence (not a complete answer):"]
+    for citation, source in enumerate(evidence.sources, 1):
+        location = f" — Page {source.page}" if source.page is not None else ""
+        excerpts = " ".join(excerpts_by_source[str(source.source_id)])
+        lines.append(f"- {excerpts} [{citation}]{location}")
+    return "\n\n".join(lines)

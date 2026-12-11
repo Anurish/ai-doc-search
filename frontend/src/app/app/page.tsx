@@ -28,6 +28,11 @@ type PendingApproval = {
   expiresAt: string;
   decide: (decision: "approve" | "decline" | "expired") => void;
 };
+type AutomaticPlan = {
+  sufficient: boolean;
+  source_ids: string[];
+  approval?: { approval_id: string; expires_at: string; provider: CloudProvider } | null;
+};
 const providerName = (provider: CloudProvider) =>
   provider === "groq" ? "Groq" : provider === "openai" ? "OpenAI" : "Gemini";
 
@@ -495,9 +500,9 @@ export default function WorkspacePage() {
       : researchMode;
     const canUseCloud = researchStatus?.cloud_configured === true
       && (researchStatus.cloud_providers?.length ?? 0) > 0;
-    const executionMode: ResearchMode = plannedMode === "agent" && !canUseCloud ? "basic" : plannedMode;
-    const automaticConsent = researchMode === "auto" && executionMode === "agent";
-    const allowCloud = executionMode === "agent" && canUseCloud && (automaticConsent || cloudConsent);
+    let executionMode: ResearchMode = plannedMode === "agent" && !canUseCloud ? "basic" : plannedMode;
+    let allowCloud = executionMode === "agent" && canUseCloud
+      && (researchMode === "auto" || cloudConsent);
     if (researchMode === "agent" && !allowCloud) {
       setError("Authorize " + providerName(primaryProvider) + " for this question or choose a local mode.");
       return;
@@ -505,7 +510,7 @@ export default function WorkspacePage() {
     setCloudConsent(false);
     setQuestion("");
     const submittedConversation = conversationId;
-    const fingerprint = JSON.stringify([conversationId, sentQuestion, executionMode, primaryProvider, [...searchScope].sort(), semanticMemory]);
+    const fingerprint = JSON.stringify([conversationId, sentQuestion, researchMode, plannedMode, primaryProvider, [...searchScope].sort(), semanticMemory]);
     const submissionId = retrySubmission.current?.fingerprint === fingerprint
       ? retrySubmission.current.id : crypto.randomUUID();
     submissionInProgress.current = true;
@@ -514,9 +519,41 @@ export default function WorkspacePage() {
     setError("");
     const correlationId = submissionId;
     setMemoryNotice("");
-    setProgress(allowCloud ? "Preparing cloud approval…" : "Searching selected documents locally…");
+    setProgress(researchMode === "auto" && plannedMode === "basic"
+      ? "Checking selected documents locally…"
+      : allowCloud ? "Preparing cloud approval…" : "Searching selected documents locally…");
     try {
       const base = `/organizations/${organizationId}/workspaces/${workspaceId}/conversations/${conversationId}`;
+      let plannedSourceIds: string[] | undefined;
+      let automaticPlan: AutomaticPlan | undefined;
+      let automaticFallback: "provider_unavailable" | "user_declined" | "approval_expired" | undefined;
+      let preparedChallenge: AutomaticPlan["approval"];
+      const useAutomaticPreflight = researchMode === "auto" && plannedMode === "basic";
+      if (useAutomaticPreflight) {
+        const selectedProviderAvailable = researchStatus?.cloud_providers?.includes(primaryProvider) === true;
+        automaticPlan = await api.post<AutomaticPlan>(base + "/research-plan", {
+          question: sentQuestion,
+          request_id: submissionId,
+          mode: "auto",
+          cloud_providers: selectedProviderAvailable ? [primaryProvider] : [],
+          limit: 5,
+          document_ids: searchScope,
+          semantic_memory: semanticMemory,
+          cloud_data_categories: ["question", "document_evidence", "earlier_questions"],
+        }, correlationId);
+        plannedSourceIds = automaticPlan.source_ids;
+        preparedChallenge = automaticPlan.approval;
+        if (preparedChallenge) {
+          executionMode = "agent";
+          allowCloud = true;
+        } else {
+          executionMode = "basic";
+          allowCloud = false;
+          if (!automaticPlan.sufficient && !selectedProviderAvailable) automaticFallback = "provider_unavailable";
+        }
+      } else if (researchMode === "auto" && plannedMode === "agent" && !canUseCloud) {
+        automaticFallback = "provider_unavailable";
+      }
       const payload = {
         question: sentQuestion,
         request_id: submissionId,
@@ -526,10 +563,12 @@ export default function WorkspacePage() {
         document_ids: searchScope,
         semantic_memory: allowCloud ? semanticMemory : undefined,
         cloud_data_categories: allowCloud ? ["question", "document_evidence", "earlier_questions"] : undefined,
+        planned_source_ids: plannedSourceIds,
+        automatic: researchMode === "auto",
       };
       let approvalId: string | undefined;
       if (allowCloud) {
-        const challenge = await api.post<{ approval_id: string; expires_at: string }>(
+        const challenge = preparedChallenge ?? await api.post<{ approval_id: string; expires_at: string; provider?: CloudProvider }>(
           base + "/research-approval", payload, correlationId,
         );
         setProgress("Waiting for cloud approval…");
@@ -550,17 +589,36 @@ export default function WorkspacePage() {
           setQuestion(sentQuestion);
           if (decision === "decline") {
             await api.delete(base + "/research-approval/" + submissionId, correlationId);
-            setMemoryNotice("Cloud research declined.");
+            if (researchMode === "auto") {
+              automaticFallback = "user_declined";
+              executionMode = "basic";
+              allowCloud = false;
+            } else {
+              setMemoryNotice("Cloud research declined.");
+              return;
+            }
           } else {
-            setError("Cloud approval expired. Submit the question again to request fresh approval.");
+            if (researchMode === "auto") {
+              automaticFallback = "approval_expired";
+              executionMode = "basic";
+              allowCloud = false;
+            } else {
+              setError("Cloud approval expired. Submit the question again to request fresh approval.");
+              return;
+            }
           }
-          return;
         }
-        approvalId = challenge.approval_id;
-        setProgress(`Researching with ${providerName(primaryProvider)}…`);
+        if (decision === "approve") {
+          approvalId = challenge.approval_id;
+          setProgress(`Researching with ${providerName(primaryProvider)}…`);
+        }
       }
       const answer = await api.post<ChatMessage>(base + "/chat", {
-        ...payload, allow_cloud: allowCloud, approval_id: approvalId,
+        ...payload, mode: executionMode, allow_cloud: allowCloud, approval_id: approvalId,
+        cloud_providers: allowCloud ? [primaryProvider] : [],
+        cloud_data_categories: allowCloud ? ["question", "document_evidence", "earlier_questions"] : undefined,
+        semantic_memory: allowCloud ? semanticMemory : undefined,
+        automatic_fallback: automaticFallback,
       }, correlationId);
       retrySubmission.current = null;
       if (conversationIdRef.current !== submittedConversation) return;

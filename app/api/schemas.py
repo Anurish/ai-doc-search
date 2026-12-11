@@ -194,6 +194,9 @@ class ChatRequest(BaseModel):
     approval_id: UUID | None = None
     semantic_memory: bool | None = None
     cloud_data_categories: set[ResearchDataCategory] | None = Field(default=None, max_length=3)
+    planned_source_ids: list[UUID] | None = Field(default=None, max_length=25)
+    automatic: bool = False
+    automatic_fallback: Literal["provider_unavailable", "user_declined", "approval_expired"] | None = None
 
 
 class ResearchApprovalResponse(BaseModel):
@@ -202,6 +205,12 @@ class ResearchApprovalResponse(BaseModel):
     provider: Literal["gemini", "groq", "openai"]
     document_ids: list[UUID]
     data_categories: list[ResearchDataCategory]
+
+
+class AutomaticResearchPlan(BaseModel):
+    sufficient: bool
+    source_ids: list[UUID] = Field(default_factory=list, max_length=25)
+    approval: ResearchApprovalResponse | None = None
 
 
 class WorkflowResponse(BaseModel):
