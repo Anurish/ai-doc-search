@@ -1,7 +1,7 @@
 from enum import Enum
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, ForeignKey, Integer, String, Uuid
+from sqlalchemy import BigInteger, Boolean, ForeignKey, Integer, String, Uuid, false
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -36,6 +36,8 @@ class Document(Base, TimestampMixin):
     byte_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
     sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False)
+    policy_metadata: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    policy_sync_pending: Mapped[bool] = mapped_column(Boolean, server_default=false(), nullable=False)
 
 
 class DocumentVersion(Base, TimestampMixin):

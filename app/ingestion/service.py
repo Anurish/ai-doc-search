@@ -9,6 +9,7 @@ import app.models.identity  # noqa: F401
 from app.core import database as database_module
 from app.core.database import init_database
 from app.core.storage import download_object
+from app.document_policy import extract_policy_metadata
 from app.embeddings.providers import LocalEmbeddingProvider
 from app.embeddings.service import generate_document_chunks
 from app.ingestion.parsers import get_parser
@@ -121,6 +122,10 @@ async def process_document(document_id: UUID, attempt: int = 1) -> None:
             content = await asyncio.to_thread(download_object, version.object_key)
             parser = get_parser(document.original_filename)
             parsed_items = await asyncio.to_thread(parser.parse, document.original_filename, content)
+            if parsed_items and document.policy_metadata is None:
+                policy = extract_policy_metadata(parsed_items[0].content)
+                if policy is not None:
+                    document.policy_metadata = policy.model_dump(mode="json")
 
             await session.execute(
                 ExtractedSection.__table__.delete().where(
@@ -174,6 +179,7 @@ async def process_document(document_id: UUID, attempt: int = 1) -> None:
                     )
 
             await index_chunks(document, chunks)
+            document.policy_sync_pending = False
             document.status = DocumentStatus.COMPLETED.value
             job.status = "completed"
             await session.commit()

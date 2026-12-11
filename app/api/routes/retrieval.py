@@ -1,5 +1,6 @@
 import json
 import logging
+from datetime import date
 from uuid import UUID
 
 import httpx
@@ -14,6 +15,7 @@ from app.api.document_access import authorize_document_ids
 from app.api.routes.documents import require_workspace_access
 from app.core.database import get_db_session
 from app.core.middleware import request_correlation
+from app.document_policy import PolicyMetadata
 from app.indexing.hybrid import Strategy, query_points
 from app.models.documents import Document, DocumentChunk, DocumentStatus
 from app.models.identity import User
@@ -34,6 +36,8 @@ class Search(Scope):
     limit: int = Field(default=10, ge=1, le=25)
     page: int | None = Field(default=None, ge=1)
     section: str | None = Field(default=None, max_length=255)
+    as_of: date | None = None
+    document_family_id: UUID | None = None
 
 
 class Section(Scope):
@@ -52,6 +56,7 @@ class Source(BaseModel):
     strategy: Strategy | None = None
     rank: int | None = None
     score: float | None = None
+    policy_metadata: PolicyMetadata | None = None
 
 
 def source(document: Document, chunk: DocumentChunk) -> Source:
@@ -59,6 +64,8 @@ def source(document: Document, chunk: DocumentChunk) -> Source:
         source_id=chunk.id, document_id=document.id, document_name=document.original_filename,
         page=chunk.page_number, section=chunk.section_name, text=chunk.content,
         position=chunk.position,
+        policy_metadata=PolicyMetadata.model_validate(document.policy_metadata)
+        if document.policy_metadata is not None else None,
     )
 
 
@@ -75,7 +82,21 @@ async def scoped_documents(
         Document.workspace_id == workspace,
         Document.uploader_id == user.id,
         Document.status == DocumentStatus.COMPLETED.value,
-    ))}
+    ).execution_options(populate_existing=True))}
+
+
+def filter_document_versions(documents: dict[UUID, Document], request: Search) -> dict[UUID, Document]:
+    if request.as_of is None and request.document_family_id is None:
+        return documents
+    eligible = {}
+    for doc_id, document in documents.items():
+        metadata = PolicyMetadata.model_validate(document.policy_metadata or {})
+        if request.document_family_id is not None and metadata.document_family_id != request.document_family_id:
+            continue
+        if request.as_of is not None and not metadata.effective_on(request.as_of):
+            continue
+        eligible[doc_id] = document
+    return eligible
 
 
 async def validate_citation_sources(
@@ -105,7 +126,9 @@ async def search_documents(
     organization_id: UUID, workspace_id: UUID, request: Search,
     user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db_session),
 ) -> list[Source]:
-    documents = await scoped_documents(request, organization_id, workspace_id, user, session)
+    documents = filter_document_versions(
+        await scoped_documents(request, organization_id, workspace_id, user, session), request,
+    )
     try:
         ranked = await query_points(
             workspace_id, user.id, list(documents), request.query, request.strategy,
@@ -119,7 +142,9 @@ async def search_documents(
         }))
         raise HTTPException(status_code=503, detail="Local search is temporarily unavailable") from exc
     if ranked:
-        documents = await scoped_documents(request, organization_id, workspace_id, user, session)
+        documents = filter_document_versions(
+            await scoped_documents(request, organization_id, workspace_id, user, session), request,
+        )
     chunks = {chunk.id: chunk for chunk in await session.scalars(select(DocumentChunk).where(
         DocumentChunk.id.in_([id_ for id_, _ in ranked]),
         DocumentChunk.document_id.in_(documents),

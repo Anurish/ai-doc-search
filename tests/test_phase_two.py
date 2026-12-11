@@ -15,6 +15,7 @@ from app.core import database
 from app.models.identity import OrganizationMember, WorkspaceMember
 from app.ingestion.parsers import get_parser
 from app.ingestion.validation import matches_document_format
+from app.indexing.hybrid import client as hybrid_client, collection
 from app.main import app
 
 
@@ -106,6 +107,31 @@ def test_live_scoped_retrieval():
             "source_id": hits[0]["source_id"], "document_ids": [document],
         }).raise_for_status().json()
         assert "AZURE-994" in context[0]["text"]
+        metadata_path = prefix + f"/documents/{document}/policy-metadata"
+        policy = {"version": "2", "valid_from": "2030-01-01", "open_ended": True, "verified": True}
+        assert stranger.put(metadata_path, json=policy).status_code == 404
+        assert owner.put(metadata_path, json=policy).raise_for_status().json()["policy_sync_pending"] is True
+        assert owner.post(prefix + "/search", json={**body, "as_of": "2029-12-31"}).json() == []
+        for strategy in ("semantic", "keyword", "hybrid"):
+            dated = owner.post(prefix + "/search", json={
+                **body, "as_of": "2030-01-01", "strategy": strategy,
+            }).raise_for_status().json()
+            assert dated[0]["source_id"] == hits[0]["source_id"]
+            assert dated[0]["policy_metadata"]["version"] == "2"
+        deadline = time.monotonic() + 30
+        while owner.get(prefix + "/documents").raise_for_status().json()[0]["policy_sync_pending"]:
+            assert time.monotonic() < deadline
+            time.sleep(.25)
+
+        owner_id = UUID(owner.get("/auth/me").raise_for_status().json()["id"])
+
+        async def indexed_metadata():
+            name = collection(UUID(workspace), owner_id)
+            async with hybrid_client() as qdrant:
+                point = await qdrant.get(f"/collections/{name}/points/{hits[0]['source_id']}")
+                return point.raise_for_status().json()["result"]["payload"]["policy_metadata"]
+
+        assert asyncio.run(indexed_metadata())["version"] == "2"
         assert owner.delete(prefix + f"/documents/{document}").status_code == 204
         assert owner.post(prefix + "/search", json=body).status_code == 404
         assert owner.post(prefix + "/search", json={**body, "document_ids": []}).json() == []

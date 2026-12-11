@@ -2,7 +2,7 @@
 
 import { FormEvent, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import type { DocumentItem } from "@/lib/types";
+import type { DocumentItem, PolicyMetadata } from "@/lib/types";
 
 type Source = {
   source_id: string;
@@ -11,12 +11,14 @@ type Source = {
   page: number | null;
   section: string | null;
   text: string;
+  policy_metadata?: PolicyMetadata | null;
 };
 type Section = { id: string; page_number: number | null; section_name: string | null; content: string };
 
 export function LocalSearch({ path, documents }: { path: string; documents: DocumentItem[] }) {
   const [selection, setSelection] = useState<string[]>([]);
   const [query, setQuery] = useState("");
+  const [asOf, setAsOf] = useState("");
   const [matches, setMatches] = useState<Source[]>([]);
   const [preview, setPreview] = useState<Section[]>([]);
   const [previewId, setPreviewId] = useState("");
@@ -43,10 +45,11 @@ export function LocalSearch({ path, documents }: { path: string; documents: Docu
       const result = await api.post<Source[]>(path + "/search", {
         query: query.trim(),
         document_ids: searchScope,
+        as_of: asOf || null,
       });
       if (current !== request.current) return;
       setMatches(result);
-      setStatus(result.length ? "" : "No local passages found.");
+      setStatus(result.length ? "" : asOf ? "No passages with known validity on that date." : "No local passages found.");
     } catch (error) {
       if (current === request.current) {
         setStatus(error instanceof Error ? error.message : "Local search unavailable.");
@@ -89,6 +92,12 @@ export function LocalSearch({ path, documents }: { path: string; documents: Docu
           </select>
         </label>
         <p>With no selection, search all completed documents in this workspace.</p>
+        <label>Effective on <input type="date" value={asOf} onChange={(event) => {
+          request.current++;
+          setAsOf(event.target.value);
+          setMatches([]);
+          setStatus("");
+        }} /></label>
         <input aria-label="Local search query" value={query} maxLength={1000}
           onChange={(event) => {
             request.current++;
@@ -106,6 +115,7 @@ export function LocalSearch({ path, documents }: { path: string; documents: Docu
           <article key={match.source_id}>
             <h4>{match.document_name}{match.page ? ` · Page ${match.page}` : ""}
               {match.section ? ` · ${match.section}` : ""}</h4>
+            {match.policy_metadata?.version && <p>Version {match.policy_metadata.version}</p>}
             <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{match.text}</p>
           </article>
         ))}

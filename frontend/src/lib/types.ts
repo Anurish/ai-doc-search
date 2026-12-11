@@ -25,6 +25,21 @@ export type DocumentItem = {
   sha256: string;
   status: string;
   created_at: string;
+  policy_metadata?: PolicyMetadata | null;
+  policy_sync_pending?: boolean;
+};
+
+export type PolicyMetadata = {
+  document_family_id: string | null;
+  version: string | null;
+  valid_from: string | null;
+  valid_to: string | null;
+  open_ended: boolean;
+  published_at: string | null;
+  supersedes_id: string | null;
+  status: string;
+  applicable_scope: string | null;
+  verified: boolean;
 };
 
 export type Citation = {

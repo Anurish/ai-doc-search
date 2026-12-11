@@ -23,6 +23,7 @@ from app.api.schemas import (
 from app.core.config import get_settings
 from app.core.database import get_db_session
 from app.core.storage import delete_object, download_object, upload_object
+from app.document_policy import PolicyMetadata
 from app.embeddings.providers import LocalEmbeddingProvider
 from app.embeddings.service import generate_document_chunks
 from app.ingestion.queue import enqueue_document
@@ -216,6 +217,54 @@ async def list_documents(
     return items
 
 
+@router.put(
+    "/organizations/{organization_id}/workspaces/{workspace_id}/documents/{document_id}/policy-metadata",
+    response_model=DocumentResponse,
+)
+async def update_policy_metadata(
+    organization_id: UUID,
+    workspace_id: UUID,
+    document_id: UUID,
+    metadata: PolicyMetadata,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> Document:
+    await require_workspace_access(organization_id, workspace_id, user, session)
+    await session.scalar(select(Workspace.id).where(Workspace.id == workspace_id).with_for_update())
+    scope = (
+        Document.organization_id == organization_id,
+        Document.workspace_id == workspace_id,
+        Document.uploader_id == user.id,
+    )
+    document = await session.scalar(select(Document).where(Document.id == document_id, *scope).with_for_update())
+    if document is None:
+        raise HTTPException(404, "Document not found")
+    before = PolicyMetadata.model_validate(document.policy_metadata or {})
+    if metadata.document_family_id != before.document_family_id:
+        dependent = await session.scalar(select(Document.id).where(
+            *scope, Document.policy_metadata["supersedes_id"].as_string() == str(document_id),
+        ).limit(1))
+        if dependent is not None:
+            raise HTTPException(409, "Remove incoming supersession links before changing this document's family")
+    predecessor_id = metadata.supersedes_id
+    visited = {document_id}
+    while predecessor_id is not None:
+        if predecessor_id in visited:
+            raise HTTPException(422, "Supersession links must be acyclic")
+        visited.add(predecessor_id)
+        predecessor = await session.scalar(select(Document).where(Document.id == predecessor_id, *scope))
+        if predecessor is None:
+            raise HTTPException(404, "Superseded document not found")
+        previous = PolicyMetadata.model_validate(predecessor.policy_metadata or {})
+        if metadata.document_family_id is None or previous.document_family_id != metadata.document_family_id:
+            raise HTTPException(422, "Superseded versions must belong to the same document family")
+        predecessor_id = previous.supersedes_id
+    document.policy_metadata = metadata.model_dump(mode="json")
+    document.policy_sync_pending = document.status == DocumentStatus.COMPLETED.value
+    await session.commit()
+    return document
+
+
 @router.get(
     "/organizations/{organization_id}/workspaces/{workspace_id}/documents/{document_id}",
 )
@@ -273,6 +322,7 @@ async def delete_document(
     session: AsyncSession = Depends(get_db_session),
 ) -> None:
     await require_workspace_access(organization_id, workspace_id, user, session)
+    await session.scalar(select(Workspace.id).where(Workspace.id == workspace_id).with_for_update())
     document = await session.scalar(
         select(Document).where(
             Document.id == document_id,
@@ -314,6 +364,15 @@ async def delete_document(
                 "Vector cleanup unavailable for document %s (%s)", document_id, type(exc).__name__
             )
 
+    dependents = await session.scalars(select(Document).where(
+        Document.organization_id == organization_id,
+        Document.workspace_id == workspace_id,
+        Document.uploader_id == user.id,
+        Document.policy_metadata["supersedes_id"].as_string() == str(document_id),
+    ).with_for_update())
+    for dependent in dependents:
+        dependent.policy_metadata = {**dependent.policy_metadata, "supersedes_id": None}
+        dependent.policy_sync_pending = dependent.status == DocumentStatus.COMPLETED.value
     await session.delete(document)
     await session.commit()
 

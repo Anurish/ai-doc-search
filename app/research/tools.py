@@ -1,3 +1,4 @@
+from datetime import date
 from decimal import Decimal, DecimalException
 from typing import Literal
 from uuid import UUID
@@ -8,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.api.routes.retrieval import Scope, Search, Section, scoped_documents
 from app.api.routes.retrieval import search_documents, section_sources
+from app.document_policy import PolicyMetadata
 
 
 class SearchArguments(BaseModel):
@@ -27,6 +29,16 @@ class SectionArguments(BaseModel):
 
     source_id: UUID
     neighbors: int = Field(default=1, ge=0, le=4)
+
+
+class TemporalSearchArguments(SearchArguments):
+    as_of: date
+
+
+class VersionArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    document_family_id: UUID | None = None
 
 
 class EmptyArguments(BaseModel):
@@ -66,18 +78,19 @@ def build_tools(organization, workspace, user, session, document_ids):
     scope = Scope(document_ids=document_ids)
     context = (user, session)
 
-    def search_tool(strategy, description):
+    def search_tool(strategy, description, *, name=None, schema=SearchArguments):
         async def search(document_id=None, **arguments):
             if document_id is not None and document_id not in document_ids:
                 return {"error": "Search may only target a document in the current selection"}
             selected = document_ids if document_id is None else [document_id]
             request = Search(document_ids=selected, strategy=strategy, **arguments)
             results = await search_documents(organization, workspace, request, *context)
-            return [item.model_dump(mode="json") for item in results]
+            return [item.model_dump(mode="json", exclude={"policy_metadata": {"supersedes_id"}})
+                    for item in results]
 
         return StructuredTool.from_function(
-            coroutine=search, name=f"{strategy}_search", description=description,
-            args_schema=SearchArguments,
+            coroutine=search, name=name or f"{strategy}_search", description=description,
+            args_schema=schema,
         )
 
     async def read_section(source_id, neighbors=1):
@@ -85,7 +98,8 @@ def build_tools(organization, workspace, user, session, document_ids):
         results = await section_sources(
             organization, workspace, request, *context, include_other_sections=True,
         )
-        return [item.model_dump(mode="json") for item in results]
+        return [item.model_dump(mode="json", exclude={"policy_metadata": {"supersedes_id"}})
+                for item in results]
 
     async def list_selected():
         documents = await scoped_documents(scope, organization, workspace, *context)
@@ -93,6 +107,31 @@ def build_tools(organization, workspace, user, session, document_ids):
             {"document_id": str(doc.id), "document_name": doc.original_filename}
             for doc in sorted(documents.values(), key=lambda item: (item.original_filename, item.id))
         ]
+
+    async def get_versions(document_family_id=None):
+        documents = await scoped_documents(scope, organization, workspace, *context)
+        versioned = [(doc, PolicyMetadata.model_validate(doc.policy_metadata))
+                     for doc in documents.values() if doc.policy_metadata is not None]
+        versions = [(doc, metadata) for doc, metadata in versioned
+                    if document_family_id is None or metadata.document_family_id == document_family_id]
+        versions.sort(key=lambda item: (item[1].valid_from or date.min, item[0].id), reverse=True)
+        overlaps = [
+            [str(doc.id), str(other.id)]
+            for index, (doc, metadata) in enumerate(versions[:25])
+            for other, other_metadata in versions[index + 1:25]
+            if metadata.document_family_id is not None
+            and metadata.document_family_id == other_metadata.document_family_id
+            and metadata.overlaps(other_metadata)
+        ]
+        return {
+            "versions": [{"document_id": str(doc.id), "document_name": doc.original_filename,
+                          **metadata.model_dump(mode="json", exclude={"supersedes_id"}),
+                          "supersedes_id": str(metadata.supersedes_id)
+                          if metadata.supersedes_id in documents else None}
+                         for doc, metadata in versions[:25]],
+            "overlapping_versions": overlaps[:25],
+            "truncated": len(versions) > 25 or len(overlaps) > 25,
+        }
 
     async def calculator(operation, left, right):
         await scoped_documents(scope, organization, workspace, *context)
@@ -107,6 +146,12 @@ def build_tools(organization, workspace, user, session, document_ids):
         search_tool("hybrid", "Primary search. Find relevant passages using BGE and BM25 with RRF."),
         search_tool("semantic", "Find passages by meaning, including conceptual paraphrases."),
         search_tool("keyword", "Find passages with exact terminology, identifiers or names."),
+        search_tool("hybrid", "Find passages effective on an explicit calendar date. Unknown validity is excluded.",
+                    name="temporal_search", schema=TemporalSearchArguments),
+        StructuredTool.from_function(
+            coroutine=get_versions, name="get_document_versions", args_schema=VersionArguments,
+            description="Inspect selected policy versions and overlapping validity. Retrieve passages from each version before comparing their policies.",
+        ),
         StructuredTool.from_function(
             coroutine=read_section, name="read_document_section", args_schema=SectionArguments,
             description="Read a retrieved source and neighboring chunks, including adjacent sections.",

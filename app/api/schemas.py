@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+from app.document_policy import PolicyMetadata
+
 
 class RegisterRequest(BaseModel):
     email: EmailStr
@@ -74,6 +76,8 @@ class DocumentResponse(BaseModel):
     sha256: str
     status: str
     created_at: datetime
+    policy_metadata: PolicyMetadata | None = None
+    policy_sync_pending: bool = False
 
 
 class ExtractedSectionResponse(BaseModel):

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { automaticExecutionMode } from "@/lib/automatic-research";
 import { ChatTurn, ScopePicker } from "./chat";
+import { DocumentPolicy } from "./document-policy";
 import { LocalSearch } from "./local-search";
 import { useAuth } from "@/lib/auth";
 import type {
@@ -841,6 +842,12 @@ export default function WorkspacePage() {
                 <LocalSearch key={workspaceKey}
                   path={"/organizations/" + organizationId + "/workspaces/" + workspaceId}
                   documents={documents} />
+              )}
+              {activeWorkspace && documents.length > 0 && (
+                <DocumentPolicy key={workspaceKey}
+                  path={`/organizations/${organizationId}/workspaces/${workspaceId}`}
+                  documents={documents}
+                  onSaved={(saved) => setDocuments((items) => items.map((item) => item.id === saved.id ? saved : item))} />
               )}
               <section className="panel compactPanel">
                 <h3>Upload document</h3>

@@ -89,11 +89,25 @@ async def index_chunks(document: Document, chunks: list[DocumentChunk]) -> None:
                     "document_id": str(document.id),
                     "page_number": chunk.page_number,
                     "section_name": chunk.section_name,
+                    "policy_metadata": document.policy_metadata,
                 },
             } for chunk, keywords in zip(batch, sparse, strict=True)]
             response = await qdrant.put(path + "/points", params={"wait": "true"}, json={
                 "points": points,
             })
+            response.raise_for_status()
+
+
+async def sync_policy_metadata(document: Document) -> None:
+    path = f"/collections/{collection(document.workspace_id, document.uploader_id)}/points/payload"
+    async with client() as qdrant:
+        response = await qdrant.post(path, params={"wait": "true"}, json={
+            "payload": {"policy_metadata": document.policy_metadata},
+            "filter": {"must": [
+                {"key": "document_id", "match": {"value": str(document.id)}},
+            ]},
+        })
+        if response.status_code != 404:
             response.raise_for_status()
 
 
