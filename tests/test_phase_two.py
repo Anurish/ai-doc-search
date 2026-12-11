@@ -1,7 +1,9 @@
 import asyncio
 import os
 import time
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import httpx
@@ -12,7 +14,9 @@ from fastapi.testclient import TestClient
 from app.api.routes import documents as document_routes
 from app.api.routes.retrieval import Search
 from app.core import database
+from app.models.documents import Document
 from app.models.identity import OrganizationMember, WorkspaceMember
+from app.ingestion import service as ingestion
 from app.ingestion.parsers import get_parser
 from app.ingestion.validation import matches_document_format
 from app.indexing.hybrid import client as hybrid_client, collection
@@ -176,3 +180,35 @@ def test_worker_recovers_committed_upload(monkeypatch):
             assert time.monotonic() < deadline
             time.sleep(.5)
         assert client.delete(documents + "/" + pending["id"]).status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_transient_ingestion_errors_remain_pending_until_retry_budget_is_exhausted(monkeypatch):
+    document = SimpleNamespace(id=uuid4(), status="uploaded")
+    job = SimpleNamespace(id=uuid4(), attempt=1, status="queued", error=None)
+    session = AsyncMock()
+
+    async def get(model, *args, **kwargs):
+        return document if model is Document else job
+
+    session.get.side_effect = get
+    session.scalar.side_effect = [job, SimpleNamespace(object_key="synthetic")] * 3
+
+    @asynccontextmanager
+    async def factory():
+        yield session
+
+    def unavailable(_key):
+        raise httpx.ReadTimeout("synthetic transport interruption")
+
+    monkeypatch.setattr(ingestion, "init_database", AsyncMock())
+    monkeypatch.setattr(database, "session_factory", factory)
+    monkeypatch.setattr(ingestion, "download_object", unavailable)
+    for expected in (2, 3):
+        with pytest.raises(ingestion.RetryDocumentProcessing) as failure:
+            await ingestion.process_document(document.id)
+        assert failure.value.attempt == expected
+        assert (document.status, job.status, job.error) == ("uploaded", "retrying", None)
+    with pytest.raises(httpx.ReadTimeout):
+        await ingestion.process_document(document.id)
+    assert (document.status, job.status, job.attempt) == ("failed", "failed", 3)

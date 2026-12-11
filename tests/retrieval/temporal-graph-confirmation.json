@@ -1,0 +1,12 @@
+{
+  "documents": [
+    {"id":"observatory-access", "text":"Zenith Observatory Access Policy requires Night Transfer Form. Maintenance technicians enter strictly after 18:20. The western door is used for all equipment transfers."},
+    {"id":"night-transfer", "text":"Night Transfer Form depends on Night Dispatch Role. Night Dispatch checks the equipment manifest and records the bay assignment."},
+    {"id":"dispatch-clearance", "text":"Night Dispatch Role applies to Equipment Transfer Procedure. The sector supervisor authorizes the transfer after the manifest is checked."}
+  ],
+  "questions": [
+    {"id":"clearance", "question":"On October 10, 2032, give the entry time rule for maintenance technicians and explain who reviews and authorizes their equipment transfer.", "date":"2032-10-10"}
+  ],
+  "expected": ["after 18:20", "Night Dispatch", "sector supervisor"],
+  "forbidden": ["starting at 18:20", "at or after 18:20", "from 18:20"]
+}

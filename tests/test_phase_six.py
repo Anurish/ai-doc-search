@@ -71,7 +71,7 @@ async def test_timeout_during_corrective_research_preserves_verified_claim():
     }]), TimeoutError())
     claim = Claim(kind="document", text="The location opens at noon.", source_ids=[source_id])
     final = RecordedModel(AIMessage(content=Answer(claims=[claim]).model_dump_json()),
-                          AIMessage(content='{"supported_claims":[0],"supported_limitations":[]}'))
+                          AIMessage(content='{"supported_claims":[0],"supported_limitations":[],"answer_covers_objectives":true}'))
     result = await run_research("When does it open?", model, tools, AsyncMock(), settings(), final_model=final)
     assert result["answer"].claims == [claim]
     assert result["status"] == "partial"

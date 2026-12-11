@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.documents import Document, DocumentChunk, DocumentRelationship
 
 
-GRAPH_INDEX_VERSION = 1
+GRAPH_INDEX_VERSION = 2
 RELATIONSHIPS = {
     "references": "REFERENCES", "supersedes": "SUPERSEDES", "requires": "REQUIRES",
     "depends on": "DEPENDS_ON", "is an exception to": "EXCEPTION_TO", "applies to": "APPLIES_TO",
@@ -52,7 +52,7 @@ class RelationshipClaim:
 
 def explicit_relationships(content: str, filename: str) -> list[RelationshipClaim]:
     result = []
-    for line in content.splitlines():
+    for line in re.split(r"(?<=[.!?])\s+|\n+", content):
         excerpt = line.strip()
         if not excerpt or len(excerpt) > 600:
             continue

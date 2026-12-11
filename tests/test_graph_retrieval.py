@@ -15,7 +15,7 @@ from app.research.tools import build_tools
 def test_extracts_explicit_claims_and_ignores_an_ambiguous_mention():
     text = (
         "A permit procedure requires Entry Request Form.\n"
-        "Skyline Permit Procedure requires Entry Request Form.\n"
+        "Skyline Permit Procedure requires Entry Request Form. The board meets annually.\n"
         "See `Harbor Guide.txt`.\n"
         "We discussed the permit and the form."
     )

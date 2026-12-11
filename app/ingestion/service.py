@@ -31,6 +31,12 @@ class NoSearchableText(ValueError):
     pass
 
 
+class RetryDocumentProcessing(RuntimeError):
+    def __init__(self, attempt: int):
+        super().__init__("A transient dependency failure interrupted ingestion")
+        self.attempt = attempt
+
+
 async def index_document_chunks(
     document: Document,
     chunks: list[DocumentChunk],
@@ -83,7 +89,7 @@ async def process_document(document_id: UUID, attempt: int = 1) -> None:
 
     async with database_module.session_factory() as session:
         document = await session.get(Document, document_id, with_for_update=True)
-        if document is None or document.status == DocumentStatus.COMPLETED.value:
+        if document is None or document.status in {DocumentStatus.COMPLETED.value, DocumentStatus.FAILED.value}:
             return
 
         job = await session.scalar(
@@ -95,6 +101,9 @@ async def process_document(document_id: UUID, attempt: int = 1) -> None:
         if job is None:
             job = ProcessingJob(document_id=document_id, status="queued", attempt=1)
             session.add(job)
+
+        if job.status == "retrying":
+            attempt = max(attempt, job.attempt + 1)
 
         document.status = DocumentStatus.PROCESSING.value
         job.status = "processing"
@@ -184,6 +193,11 @@ async def process_document(document_id: UUID, attempt: int = 1) -> None:
             job.status = "completed"
             await session.commit()
         except Exception as exc:
+            retry = attempt < 3 and (
+                isinstance(exc, httpx.TransportError)
+                or isinstance(exc, httpx.HTTPStatusError)
+                and (exc.response.status_code == 429 or exc.response.status_code >= 500)
+            )
             await session.rollback()
             document = await session.get(Document, document_id, with_for_update=True)
             job = await session.get(ProcessingJob, job_id)
@@ -192,11 +206,13 @@ async def process_document(document_id: UUID, attempt: int = 1) -> None:
                 and job is not None
                 and document.status != DocumentStatus.COMPLETED.value
             ):
-                document.status = DocumentStatus.FAILED.value
-                job.status = "failed"
-                job.error = (
+                document.status = DocumentStatus.UPLOADED.value if retry else DocumentStatus.FAILED.value
+                job.status = "retrying" if retry else "failed"
+                job.error = None if retry else (
                     "No searchable text was extracted. Scanned PDFs require OCR."
                     if isinstance(exc, NoSearchableText) else "Document processing failed"
                 )
                 await session.commit()
+                if retry:
+                    raise RetryDocumentProcessing(attempt + 1) from exc
             raise

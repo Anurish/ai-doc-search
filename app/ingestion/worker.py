@@ -7,7 +7,7 @@ from sqlalchemy import select
 from app.core import database
 from app.core.database import close_database, init_database
 from app.ingestion.queue import dequeue_document, requeue_document
-from app.ingestion.service import process_document
+from app.ingestion.service import RetryDocumentProcessing, process_document
 from app.indexing.hybrid import sync_policy_metadata
 from app.indexing.relationships import GRAPH_INDEX_VERSION, replace_relationships
 
@@ -21,7 +21,10 @@ async def run_worker_one() -> bool:
     if queued is None:
         return False
 
-    await process_document(UUID(str(queued["document_id"])), int(queued.get("attempt", 1)))
+    try:
+        await process_document(UUID(str(queued["document_id"])), int(queued.get("attempt", 1)))
+    except RetryDocumentProcessing as exc:
+        await asyncio.to_thread(requeue_document, str(queued["document_id"]), exc.attempt)
     return True
 
 
@@ -85,12 +88,12 @@ async def _run_forever() -> None:
                     document_id = UUID(str(queued["document_id"]))
                 try:
                     await process_document(document_id, attempt)
+                except RetryDocumentProcessing as exc:
+                    await asyncio.to_thread(requeue_document, str(document_id), exc.attempt)
                 except Exception as exc:
                     logger.warning(
                         "Document processing failed for %s (%s)", document_id, type(exc).__name__
                     )
-                    if attempt < 3:
-                        await asyncio.to_thread(requeue_document, str(document_id), attempt + 1)
             except Exception as exc:
                 logger.warning("Document queue operation failed (%s)", type(exc).__name__)
                 await asyncio.sleep(1)

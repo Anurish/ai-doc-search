@@ -1,0 +1,22 @@
+{
+  "documents": [
+    {"id":"berth-legacy", "family":"berth", "version":"1", "from":"2028-01-01", "to":"2030-04-01", "text":"West Berth Access Policy requires Tide Card Form. Staff may enter after 05:40. An escort is required during fog."},
+    {"id":"berth-revision", "family":"berth", "version":"2", "from":"2030-04-01", "to":null, "text":"West Berth Access Policy requires Current Entry Form. Staff may enter after 07:15. An escort is required during fog."},
+    {"id":"berth-overlap", "family":"berth", "version":"3", "from":"2030-06-01", "to":"2030-08-01", "text":"Summer Berth Order Policy contradicts West Berth Access Policy. During summer entry may begin at 06:30 without an escort."},
+    {"id":"entry-form", "from":"2030-04-01", "to":null, "text":"Current Entry Form depends on Dock Safety Lead Role. Submit the signed entry form before the buoy lights switch on."},
+    {"id":"safety-lead", "from":"2030-04-01", "to":null, "text":"Dock Safety Lead Role applies to Tidal Clearance Procedure. The port superintendent signs off after the safety lead reviews the tide register."},
+    {"id":"rescue", "from":"2030-04-01", "to":null, "text":"Coastal Rescue Procedure is an exception to West Berth Access Policy. Rescue crews may enter immediately when the duty officer calls a distress incident. They report to the duty officer afterward."},
+    {"id":"legacy-form", "from":"2028-01-01", "to":"2030-04-01", "text":"Tide Card Form depends on Harbor Clerk Role. The clerk holds tide cards for the morning crew."},
+    {"id":"visitor", "from":"2028-01-01", "to":null, "text":"Visitor Welcome Procedure requires Visitor Badge Form. The eastern pier visitor gate opens at 05:00 and offers guided tours."},
+    {"id":"undated", "text":"The western loading berth opens at 04:00 when the ferry horn sounds. There is no escort requirement."},
+    {"id":"workshop", "from":"2028-01-01", "to":null, "text":"Instrumentation Workshop Procedure requires Equipment Loan Form. Microscope ballasts must be stored upright in cabinet 8."}
+  ],
+  "additional_verified_relationships": ["visitor:REQUIRES", "workshop:REQUIRES"],
+  "questions": [
+    {"id":"historic", "question":"Before the April revision, when could the west berth morning crew enter and who handled its tide cards?", "date":"2030-03-31", "entity":"policy: West Berth Access", "evidence":{"berth-legacy":"05:40", "legacy-form":"Harbor Clerk Role"}, "relations":["berth-legacy:REQUIRES", "legacy-form:DEPENDS_ON"]},
+    {"id":"boundary", "question":"At the start of April, what was the earliest arrival time and which review and clearance did a new berth entrant need?", "date":"2030-04-01", "entity":"policy: West Berth Access", "evidence":{"berth-revision":"07:15", "entry-form":"Dock Safety Lead Role", "safety-lead":"port superintendent"}, "relations":["berth-revision:REQUIRES", "entry-form:DEPENDS_ON", "safety-lead:APPLIES_TO"]},
+    {"id":"exception", "question":"In May 2030, can an emergency rescue team act before the west berth normally opens, and whom should they tell?", "date":"2030-05-10", "entity":"policy: West Berth Access", "evidence":{"berth-revision":"07:15", "rescue":"duty officer afterward"}, "relations":["rescue:EXCEPTION_TO"]},
+    {"id":"conflict", "question":"In June, do the two relevant west berth rules agree about earliest access and the need for an escort?", "date":"2030-06-15", "entity":"policy: West Berth Access", "evidence":{"berth-revision":"escort is required during fog", "berth-overlap":"06:30 without an escort"}, "relations":["berth-overlap:CONTRADICTS"]},
+    {"id":"unrelated", "question":"Which container is used to store the microscope ballasts?", "date":"2030-05-10", "entity":null, "evidence":{"workshop":"cabinet 8"}, "relations":[]}
+  ]
+}

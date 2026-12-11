@@ -57,8 +57,8 @@ async def test_corrective_search_can_narrow_but_never_widen_selection(monkeypatc
 
 
 @pytest.mark.parametrize("verdict", [
-    '{"supported_claims":[0],"supported_limitations":[0]}',
-    '{"supported_claims":[99],"supported_limitations":[]}',
+    '{"supported_claims":[0],"supported_limitations":[0],"answer_covers_objectives":true}',
+    '{"supported_claims":[99],"supported_limitations":[],"answer_covers_objectives":false}',
 ])
 async def test_corrective_retrieval_and_selective_review(verdict):
     policy, archive = str(uuid4()), str(uuid4())

@@ -20,7 +20,7 @@ class BrowserFixtureModel:
     async def ainvoke(self, messages):
         usage = {"input_tokens": 8, "output_tokens": 2, "total_tokens": 10}
         if messages[0].content == REVIEW_RULES:
-            review = GroundingReview(supported_claims=[0], supported_limitations=[])
+            review = GroundingReview(supported_claims=[0], supported_limitations=[], answer_covers_objectives=True)
             return AIMessage(content=review.model_dump_json(), usage_metadata=usage)
         results = [message for message in messages if isinstance(message, ToolMessage)]
         if not results:
