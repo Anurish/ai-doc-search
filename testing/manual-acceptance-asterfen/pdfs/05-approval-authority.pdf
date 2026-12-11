@@ -1,0 +1,84 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R 7 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 1615 >>
+stream
+0.08 0.19 0.24 rg 0 680 612 112 re f
+0.15 0.55 0.49 rg 0 680 612 5 re f
+0.70 0.90 0.86 rg BT /F2 11 Tf 1 0 0 1 48 753 Tm (ASTERFEN INSTRUMENT COOPERATIVE) Tj ET
+1 1 1 rg BT /F2 23 Tf 1 0 0 1 48 718 Tm (Approval Authority Matrix) Tj ET
+1 1 1 rg BT /F1 10 Tf 1 0 0 1 48 697 Tm (GOV-12  |  Controlled document) Tj ET
+0.13 0.19 0.23 rg BT /F1 10 Tf 1 0 0 1 48 650 Tm (Version: 4.1) Tj ET
+0.13 0.19 0.23 rg BT /F1 10 Tf 1 0 0 1 48 635 Tm (Published on: 2026-06-12) Tj ET
+0.13 0.19 0.23 rg BT /F1 10 Tf 1 0 0 1 48 620 Tm (Valid from: 2026-07-01) Tj ET
+0.13 0.19 0.23 rg BT /F1 10 Tf 1 0 0 1 48 605 Tm (Validity is open-ended.) Tj ET
+0.08 0.34 0.32 rg BT /F2 13 Tf 1 0 0 1 48 577 Tm (1. Expense approval bands) Tj ET
+0.13 0.19 0.23 rg BT /F1 11 Tf 1 0 0 1 48 555 Tm (The Cost Centre Lead approves complete expense claims up to and including USD 600.) Tj ET
+0.13 0.19 0.23 rg BT /F1 11 Tf 1 0 0 1 48 533 Tm (The Finance Controller approves claims above USD 600. Claims above USD 2,000 also require) Tj ET
+0.13 0.19 0.23 rg BT /F1 11 Tf 1 0 0 1 48 517 Tm (Operations Director approval.) Tj ET
+0.13 0.19 0.23 rg BT /F1 11 Tf 1 0 0 1 48 495 Tm (Applicants cannot approve their own claims. Bands apply to the whole claim, including) Tj ET
+0.13 0.19 0.23 rg BT /F1 11 Tf 1 0 0 1 48 479 Tm (taxes.) Tj ET
+0.13 0.19 0.23 rg BT /F1 11 Tf 1 0 0 1 48 457 Tm (Finance Review Procedure depends on Cost Centre Lead Role.) Tj ET
+0.79 0.84 0.83 RG 48 57 m 564 57 l S
+0.13 0.19 0.23 rg BT /F1 9 Tf 1 0 0 1 48 39 Tm (Fictional document for manual acceptance testing) Tj ET
+0.13 0.19 0.23 rg BT /F1 9 Tf 1 0 0 1 487 39 Tm (Page 1 of 2) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 8 0 R >>
+endobj
+8 0 obj
+<< /Length 1735 >>
+stream
+0.08 0.19 0.24 rg 0 680 612 112 re f
+0.15 0.55 0.49 rg 0 680 612 5 re f
+0.70 0.90 0.86 rg BT /F2 11 Tf 1 0 0 1 48 753 Tm (ASTERFEN INSTRUMENT COOPERATIVE) Tj ET
+1 1 1 rg BT /F2 23 Tf 1 0 0 1 48 718 Tm (Approval Authority Matrix) Tj ET
+1 1 1 rg BT /F1 10 Tf 1 0 0 1 48 697 Tm (GOV-12  |  Controlled document) Tj ET
+0.13 0.19 0.23 rg BT /F1 10 Tf 1 0 0 1 48 650 Tm (GOV-12  |  Continued) Tj ET
+0.08 0.34 0.32 rg BT /F2 13 Tf 1 0 0 1 48 623 Tm (2. Release and exception authorities) Tj ET
+0.13 0.19 0.23 rg BT /F1 11 Tf 1 0 0 1 48 601 Tm (External Release Procedure requires Security Release Form.) Tj ET
+0.13 0.19 0.23 rg BT /F1 11 Tf 1 0 0 1 48 579 Tm (Security Release Form depends on Security Duty Officer Role.) Tj ET
+0.13 0.19 0.23 rg BT /F1 11 Tf 1 0 0 1 48 557 Tm (The Security Duty Officer signs only after the project owner records a release) Tj ET
+0.13 0.19 0.23 rg BT /F1 11 Tf 1 0 0 1 48 541 Tm (recommendation.) Tj ET
+0.13 0.19 0.23 rg BT /F1 11 Tf 1 0 0 1 48 519 Tm (The Duty Operations Manager can approve the emergency lodging exception defined in Policy) Tj ET
+0.13 0.19 0.23 rg BT /F1 11 Tf 1 0 0 1 48 503 Tm (Exceptions. The manager's authorization does not replace the financial claim approval.) Tj ET
+0.13 0.19 0.23 rg BT /F1 11 Tf 1 0 0 1 48 481 Tm (Policy exception owners cannot approve their own exception requests.) Tj ET
+0.13 0.19 0.23 rg BT /F1 11 Tf 1 0 0 1 48 459 Tm (See "07-information-security.pdf".) Tj ET
+0.13 0.19 0.23 rg BT /F1 11 Tf 1 0 0 1 48 437 Tm (See "08-policy-exceptions.pdf".) Tj ET
+0.79 0.84 0.83 RG 48 57 m 564 57 l S
+0.13 0.19 0.23 rg BT /F1 9 Tf 1 0 0 1 48 39 Tm (Fictional document for manual acceptance testing) Tj ET
+0.13 0.19 0.23 rg BT /F1 9 Tf 1 0 0 1 487 39 Tm (Page 2 of 2) Tj ET
+endstream
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000127 00000 n 
+0000000197 00000 n 
+0000000272 00000 n 
+0000000408 00000 n 
+0000002075 00000 n 
+0000002211 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+3998
+%%EOF

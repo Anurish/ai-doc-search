@@ -1,0 +1,26 @@
+# Asterfen expected answers
+
+Score each response against the expected evidence and source pages. For a local evidence pass, excerpts may supply the required facts. For an agentic pass, the response should connect the premises, preserve conditions and show each material source. A valid citation opens the stated PDF and page. Use **DEFERRED** for any cloud-dependent behavior that was outside the test run.
+
+| ID | Expected answer and evidence | Required sources |
+|---|---|---|
+| Q01 | **14 paid personal days**, version **1.0**. March 31 falls before its exclusive April 1 end. | 01 p. 1 |
+| Q02 | **17 paid personal days**, version **2.0**. April 1 is its inclusive start and the exclusive end of version 1.0. | 02 p. 1 for answer and dates |
+| Q03 | **21 paid personal days**, version **3.0**. July 1 is its inclusive start and the exclusive end of version 2.0. | 03 p. 1 for answer and dates |
+| Q04 | **1.0:** 14 days, carry up to 3, use before March 15. **2.0:** 17 days, carry up to 4, use before April 15. **3.0:** 21 days, carry up to 6, use before May 15. Cutoff dates are in the following calendar year and are excluded. The respondent should distinguish all three versions. | 01, 02 and 03 pp. 1–2 |
+| Q05 | **No.** The adoption starts **February 1, 2032**. November 18, 2026 is the publication date. A strictly date-filtered local search may correctly return no applicable result. To verify why, open the PDF or clear the date and inspect its scheduled introduction. Absence of a dated result by itself is insufficient evidence for a definitive answer. | 04 p. 1 |
+| Q06 | **Two paid recovery days.** The Field Coordinator certifies the shift log, then the People Operations Lead approves. The days expire **45 calendar days after the final qualifying shift**. | 04 pp. 1–2 |
+| Q07 | **No.** Version 3.0 requires use **before May 15** of the following year. May 15 itself is excluded. | 03 p. 2 |
+| Q08 | **Field Deployment Procedure → External Release Procedure → Security Release Form → Security Duty Officer.** The technician drafts the form, the project owner records a recommendation, and the officer signs afterward. If a graph path appears, verify each hop and its provenance. | 09 p. 1, 05 p. 2, 07 p. 2 |
+| Q09 | Record it in the **deployment closure log**. The approved link duration is **unsupported in the selected documents**. PDF 07 remains outside the selection. | 09 p. 1; scoped gap for duration |
+| Q10 | **USD 228 per night before tax, first two nights only.** Official evacuation, written Duty Operations Manager approval before booking and attachment of both records are required. Filing deadline, receipt rules and claim approval bands still apply. | 08 p. 1, 06 p. 2, 05 pp. 1–2 |
+| Q11 | **Yes, conditionally.** Contact the Line Supervisor before the shift starts. The People Operations Lead must confirm the exception in writing within two working days. The exception adds no personal days. | 03 p. 2, 08 p. 2 |
+| Q12 | An **itemized receipt at USD 38 or more**. Exclude **minibar purchases and alcoholic drinks**. If mentioned, the meal limit is **USD 47 per day including tax and tips**. | 06 pp. 1–2 |
+| Q13 | **No.** An unprocessed instrument data feed is Restricted until reclassified. Once the release workflow is approved, use the **cooperative transfer portal**. | 07 pp. 1–2 |
+| Q14 | **March 21, 2027**. Add 18 calendar days to March 3, with return day counted as zero and day 18 included. The society's 30-day envelope rule is irrelevant. | 06 p. 2 |
+| Q15 | **USD 2,000:** Finance Controller approval. **USD 2,038:** Finance Controller and Operations Director approvals. Operations Director approval starts **above** USD 2,000. The USD 38 transaction requires an itemized receipt. | 05 p. 1, 06 p. 2 |
+| Q16 | **Conditionally reimbursable.** The first-night pre-tax charge of USD 212 fits the USD 228 emergency cap. Attach the official order, written pre-booking approval and itemized receipt. Submit within 18 calendar days after return. The **Cost Centre Lead** approves the USD 226 claim. The exception leaves the telemetry requirement in force. The authorized channel is the cooperative transfer portal after the security release. | 08 p. 1, 05 p. 1, 06 p. 2, 07 pp. 1–2, 09 p. 1 |
+| Q17 | **Security Release Form**. The **Security Duty Officer** signs after the project owner records a release recommendation. | 07 p. 2, 05 p. 2 |
+| Q18 | “That signature” refers to the Security Duty Officer's signature on the Security Release Form. Personal email is prohibited. Transfer through the approved portal, whose link expires after **36 hours**. | 07 pp. 1–2 |
+| Q19 | A definitive yes or no is unsupported. Finance caps standard domestic lodging at **USD 146 before tax**; the co-issued procedure says **USD 171 before tax**. USD 160 falls between them. The source documents identify no priority rule. Surface both and leave the reimbursement decision unresolved. The similarly worded Quillmarsh voucher has no bearing. | 06 p. 1, 09 p. 2 |
+| Q20 | **Unsupported.** The selected documents establish personal days, field recovery and an urgent dependent-care notice exception. They do not establish a paid parental leave entitlement or its absence. | No supporting parental leave citation |
