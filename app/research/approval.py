@@ -48,6 +48,8 @@ def submission(request: ChatRequest):
         payload.append({"semantic_memory": request.semantic_memory})
     if request.extract_graph_relationships:
         payload.append({"extract_graph_relationships": True})
+    if request.effective_on is not None:
+        payload.append({"effective_on": request.effective_on.isoformat()})
     digest = sha256(json.dumps(payload, ensure_ascii=False).encode()).hexdigest()
     return provider, documents, categories, digest
 

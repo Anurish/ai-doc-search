@@ -1,0 +1,7 @@
+# Agentic integration verification
+
+Automatic remains the initial chat mode. The existing local evidence preflight uses the optional per-question applicability date. An explicit date is frozen into the submission identity and provider approval. It applies to local fallback, graph tools, hybrid tools, neighboring chunks and replay validation. The date remains a structured filter, so the model cannot widen a user-approved date constraint.
+
+The existing LangGraph can choose temporal search, version discovery, graph traversal, focused retrieval, memory context or calculations. A graph tool can contribute a new relationship path even when an earlier hybrid search already returned each supporting chunk. It includes a path only when the cited path sources fit the current bounded evidence context. Execution Details displays dates, resulting policy versions and the graph path steps separately from application logs. The graph paths and version labels do not enter emitted logs or durable graph checkpoints.
+
+The isolated cumulative run passed 96 backend tests in 48.30 seconds. The fixture for an already-seen graph source verified the path, date and version in the authenticated execution trace, with those details absent from the emitted log events. Three Edge workflows passed. The final focused run also verified that overlaps in retrieved versions produce a partial result in Local Search. Automatic can offer consent-gated comparison when the local evidence leaves applicability unresolved. Provider reasoning requires a separate live evaluation.

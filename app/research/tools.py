@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
-from app.api.routes.retrieval import Scope, Search, Section, scoped_documents
+from app.api.routes.retrieval import Scope, Search, Section, filter_document_versions, scoped_documents
 from app.api.routes.retrieval import search_documents, section_sources
 from app.api.routes.graph import GraphArguments, GraphSearch, graph_search
 from app.core.config import get_settings
@@ -106,7 +106,7 @@ def calculate(operation: str, left: Operand, right: Operand) -> str:
         raise ValueError("Arithmetic is undefined for these operands") from exc
 
 
-def build_tools(organization, workspace, user, session, document_ids, *, allow_inference=False):
+def build_tools(organization, workspace, user, session, document_ids, *, allow_inference=False, effective_on=None):
     scope = Scope(document_ids=document_ids)
     context = (user, session)
 
@@ -115,6 +115,10 @@ def build_tools(organization, workspace, user, session, document_ids, *, allow_i
             if document_id is not None and document_id not in document_ids:
                 return {"error": "Search may only target a document in the current selection"}
             selected = document_ids if document_id is None else [document_id]
+            if effective_on is not None:
+                if arguments.get("as_of", effective_on) != effective_on:
+                    return {"error": "The date must match the approved applicability filter"}
+                arguments["as_of"] = effective_on
             request = Search(document_ids=selected, strategy=strategy, **arguments)
             results = await search_documents(organization, workspace, request, *context)
             return [item.model_dump(mode="json", exclude={"policy_metadata": {"supersedes_id"}})
@@ -126,7 +130,13 @@ def build_tools(organization, workspace, user, session, document_ids, *, allow_i
         )
 
     async def read_section(source_id, neighbors=1):
-        request = Section(document_ids=document_ids, source_id=source_id, neighbors=neighbors)
+        selected = document_ids
+        if effective_on is not None:
+            documents = await scoped_documents(scope, organization, workspace, *context)
+            selected = list(filter_document_versions(documents, Search(
+                document_ids=document_ids, query="Source context", as_of=effective_on,
+            )))
+        request = Section(document_ids=selected, source_id=source_id, neighbors=neighbors)
         results = await section_sources(
             organization, workspace, request, *context, include_other_sections=True,
         )
@@ -166,6 +176,10 @@ def build_tools(organization, workspace, user, session, document_ids, *, allow_i
         }
 
     async def graph_evidence(**arguments):
+        if effective_on is not None:
+            if arguments.get("as_of") not in (None, effective_on):
+                return {"error": "The date must match the approved applicability filter"}
+            arguments["as_of"] = effective_on
         result = await graph_search(organization, workspace, GraphSearch(
             document_ids=document_ids, **arguments,
         ), *context)
@@ -178,6 +192,7 @@ def build_tools(organization, workspace, user, session, document_ids, *, allow_i
                 "left": edge.left, "right": edge.right, "kind": edge.kind,
                 "verified": edge.verified, "evidence": edge.excerpt,
                 "path_sources": [str(step.source.source_id) for step in path],
+                "path_steps": [f"{step.left} · {step.kind} · {step.right}" for step in path],
             })
         return [{**item.model_dump(mode="json", exclude={"policy_metadata": {"supersedes_id"}}),
                  "relationships": relationships.get(item.source_id, [])[:6]} for item in result.sources]

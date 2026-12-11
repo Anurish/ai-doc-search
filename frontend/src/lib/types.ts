@@ -81,7 +81,14 @@ export type ExecutionTrace = {
   semantic_lookup: boolean;
   checkpoint: string;
   citations: string;
-  events: { label: string; status: string; detail: string | null }[];
+  events: {
+    label: string;
+    status: string;
+    detail: string | null;
+    effective_on?: string | null;
+    policy_versions?: string[];
+    graph_paths?: string[][];
+  }[];
 };
 
 export type ChatMessage = {

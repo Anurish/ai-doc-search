@@ -2,6 +2,7 @@ import json
 import logging
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from itertools import combinations
 from time import monotonic
 from uuid import UUID, uuid4
 
@@ -17,7 +18,7 @@ from app.api.schemas import (
     MessageResponse, ResearchApprovalResponse,
 )
 from app.api.routes.retrieval import (
-    Scope, Search, Source, scoped_documents, search_documents, validate_citation_sources,
+    Scope, Search, Source, filter_document_versions, scoped_documents, search_documents, source, validate_citation_sources,
 )
 from app.core.config import get_settings
 from app.core.database import get_db_session
@@ -50,6 +51,7 @@ async def research_status() -> dict[str, bool | list[str]]:
         "cloud_configured": bool(providers),
         "cloud_providers": providers,
         "semantic_memory_configured": get_settings().research_semantic_memory_enabled,
+        "graph_inference_configured": get_settings().research_graph_inference_enabled,
     }
 
 
@@ -210,6 +212,12 @@ def verify_cloud_question(question: str) -> None:
         raise HTTPException(422, "Credential-bearing content was withheld") from exc
 
 
+def overlapping_policy_sources(sources: list[Source]) -> bool:
+    policies = {item.document_id: item.policy_metadata for item in sources if item.policy_metadata}
+    return any(left.document_family_id is not None and left.document_family_id == right.document_family_id
+               and left.overlaps(right) for left, right in combinations(policies.values(), 2))
+
+
 @router.post(CONVERSATION_PATH + "/research-approval", response_model=ResearchApprovalResponse)
 async def prepare_research(
     organization_id: UUID, workspace_id: UUID, conversation_id: UUID, request: ChatRequest,
@@ -259,22 +267,25 @@ async def plan_automatic_research(
         raise HTTPException(403, "Selected document scope changed")
     retrieved = await search_documents(
         organization_id, workspace_id,
-        Search(document_ids=scope.document_ids, query=request.question[:1000], strategy="hybrid", limit=5),
+        Search(document_ids=scope.document_ids, query=request.question[:1000], strategy="hybrid", limit=5,
+               as_of=request.effective_on),
         user, session,
     ) if scope.document_ids else []
     from app.indexing.hybrid import BGE
     local = await select_local_evidence(
         request.question, retrieved, LocalEmbeddingProvider(model_name=BGE),
     )
+    overlap = request.effective_on is not None and overlapping_policy_sources(retrieved)
+    sufficient = local.sufficient and not overlap
     logger.info("%s", json.dumps({
         "correlation_id": http_request.state.correlation_id,
         "event": "automatic_local_plan", "retrieval": "hybrid",
         "retrieved": len(retrieved), "focused_findings": len(local.findings),
-        "embedding_ranked": local.embedding_used, "evidence_sufficient": local.sufficient,
+        "embedding_ranked": local.embedding_used, "evidence_sufficient": sufficient,
     }))
     approval = None
     providers = configured_providers(get_settings())
-    if not local.sufficient and len(request.cloud_providers) == 1 and request.cloud_providers[0] in providers:
+    if not sufficient and len(request.cloud_providers) == 1 and request.cloud_providers[0] in providers:
         agent_request = request.model_copy(update={
             "mode": "agent", "allow_cloud": True,
             "cloud_data_categories": request.cloud_data_categories or {
@@ -285,7 +296,7 @@ async def plan_automatic_research(
             organization_id, workspace_id, conversation_id, agent_request, user, session,
         )
     return AutomaticResearchPlan(
-        sufficient=local.sufficient,
+        sufficient=sufficient,
         source_ids=list(dict.fromkeys(item.source_id for item in retrieved)),
         approval=approval,
     )
@@ -367,6 +378,7 @@ async def chat(
     if not question:
         raise HTTPException(status_code=422, detail="Enter a question")
     scope = Scope(document_ids=request.document_ids or [])
+    date_filter = Search(document_ids=scope.document_ids, query=question[:1000], as_of=request.effective_on)
     settings = get_settings()
     provider = None
     model_name = None
@@ -406,6 +418,7 @@ async def chat(
         ]):
             raise HTTPException(409, "Cited evidence changed; submit a new request")
         documents = await authorize()
+        documents = filter_document_versions(documents, date_filter)
         await validate_citation_sources(session, documents, [
             Source(source_id=item.chunk_id, document_id=item.document_id,
                    document_name=item.document_name or "",
@@ -482,7 +495,7 @@ async def chat(
                 on_semantic_lookup=record_semantic_lookup,
             )
         tools = build_tools(organization_id, workspace_id, user, session, scope.document_ids,
-                            allow_inference=request.extract_graph_relationships)
+                            allow_inference=request.extract_graph_relationships, effective_on=request.effective_on)
         prefix = f"{user.id}:{workspace_id}:{conversation_id}:{request_id}:"
         previous_checkpoint = await session.scalar(text(
             "SELECT EXISTS (SELECT 1 FROM checkpoints WHERE starts_with(thread_id, :prefix))"
@@ -497,7 +510,7 @@ async def chat(
         )
         async with research_checkpointer(settings) as checkpointer:
             result = await run_research(
-                question, model, tools, authorize, settings,
+                question, model, tools, authorize, settings, effective_on=request.effective_on,
                 json_actions=provider in settings.research_json_providers.split(","),
                 checkpointer=checkpointer, thread_id=thread_id, final_model=final_model,
                 history=history,
@@ -548,7 +561,7 @@ async def chat(
             if not evidence and scope.document_ids:
                 fallback_sources = await search_documents(
                     organization_id, workspace_id,
-                    Search(document_ids=scope.document_ids, query=question[:1000], strategy="hybrid", limit=5),
+                    date_filter.model_copy(update={"limit": 5}),
                     user, session,
                 )
                 evidence_event = {"label": "hybrid_search", "status": "executed",
@@ -585,10 +598,13 @@ async def chat(
     else:
         mode = "semantic" if request.mode == "semantic" else "basic"
         if request.request_id is not None:
-            local_request_digest = sha256(json.dumps([
+            local_submission = [
                 question, mode, sorted(set(map(str, scope.document_ids))), request.limit,
                 sorted(map(str, request.planned_source_ids or [])), request.automatic_fallback,
-            ]).encode()).hexdigest()
+            ]
+            if request.effective_on is not None:
+                local_submission.append({"effective_on": request.effective_on.isoformat()})
+            local_request_digest = sha256(json.dumps(local_submission).encode()).hexdigest()
             await require_conversation(
                 organization_id, workspace_id, conversation_id, user, session, lock=True,
             )
@@ -600,7 +616,7 @@ async def chat(
                     raise HTTPException(409, "The request ID belongs to a different submission")
                 return await replay(UUID(audit["message_id"]), audit)
         if request.planned_source_ids is not None:
-            authorized_documents = await authorize()
+            authorized_documents = filter_document_versions(await authorize(), date_filter)
             chunk_rows = await session.scalars(select(DocumentChunk).where(
                 DocumentChunk.id.in_(request.planned_source_ids),
                 DocumentChunk.document_id.in_(authorized_documents),
@@ -608,17 +624,12 @@ async def chat(
             chunks = list(chunk_rows)
             if {item.id for item in chunks} != set(request.planned_source_ids):
                 raise HTTPException(403, "Planned evidence is outside the selected document scope")
-            retrieved_sources = [Source(
-                source_id=chunk.id, document_id=chunk.document_id,
-                document_name=authorized_documents[chunk.document_id].original_filename,
-                page=chunk.page_number, section=chunk.section_name,
-                text=chunk.content, position=chunk.position,
-            ) for chunk in chunks]
+            retrieved_sources = [source(authorized_documents[chunk.document_id], chunk) for chunk in chunks]
         else:
             retrieved_sources = await search_documents(
                 organization_id, workspace_id,
-                Search(document_ids=scope.document_ids, query=question[:1000],
-                       strategy="semantic" if mode == "semantic" else "hybrid", limit=request.limit),
+                date_filter.model_copy(update={"strategy": "semantic" if mode == "semantic" else "hybrid",
+                                               "limit": request.limit}),
                 user, session,
             ) if scope.document_ids else []
         from app.indexing.hybrid import BGE
@@ -641,12 +652,22 @@ async def chat(
             completion = "partial"
         else:
             completion = "complete"
+        if request.effective_on is not None and overlapping_policy_sources(retrieved_sources):
+            overlap_notice = "Selected policy versions overlap on this date. Their provisions may require comparison."
+            notice = f"{notice} {overlap_notice}" if notice else overlap_notice
+            completion = "partial"
         strategy = "semantic" if mode == "semantic" else "hybrid"
         if scope.document_ids:
             event = {"label": strategy + "_search", "status": "executed",
                      "retrieved": len(retrieved_sources), "discovered": len(retrieved_sources)}
             observed["events"].append(event)
             trace_event({"event": "research_step", **event})
+            if request.effective_on is not None:
+                event["effective_on"] = request.effective_on.isoformat()
+                event["policy_versions"] = list(dict.fromkeys(
+                    item.policy_metadata.version for item in retrieved_sources
+                    if item.policy_metadata is not None and item.policy_metadata.version is not None
+                ))[:10]
         compression_event = {
             "label": "local_evidence_compression", "status": "executed",
             "findings": len(local_evidence.findings), "embedding_ranked": local_evidence.embedding_used,
@@ -659,7 +680,7 @@ async def chat(
         organization_id, workspace_id, conversation_id, user, session, lock=True,
     )
     if provider or sources:
-        documents = await authorize()
+        documents = filter_document_versions(await authorize(), date_filter)
         await validate_citation_sources(session, documents, sources)
     previous = await session.scalar(
         select(func.max(Message.position)).where(Message.conversation_id == conversation_id)
@@ -700,7 +721,7 @@ async def chat(
         latency_ms=round((monotonic() - http_request.state.started) * 1000),
         retrieval=list(dict.fromkeys(
             event["label"].removesuffix("_search") for event in events
-            if event["label"] in {"hybrid_search", "semantic_search", "keyword_search"}
+            if event["label"] in {"hybrid_search", "semantic_search", "keyword_search", "temporal_search", "graph_search"}
             and event["status"] != "skipped"
         )),
         retrieved=sum(event.get("retrieved", 0) for event in events),

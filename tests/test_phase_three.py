@@ -1,4 +1,5 @@
 from decimal import Decimal
+from datetime import date
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -81,6 +82,48 @@ async def test_model_selected_tools_and_scope_revalidation():
     assert [claim.text for claim in grounded_claims(result["answer"], result["evidence"], {})] == [
         "Bring a badge.",
     ]
+
+
+@pytest.mark.asyncio
+async def test_graph_paths_remain_visible_after_hybrid_findings_without_exporting_details():
+    identity = str(uuid4())
+    excerpt = "Pier Procedure requires Access Form."
+    labels = ["Pier Procedure · REQUIRES · Access Form"]
+    chunk = {"source_id": identity, "text": excerpt, "policy_metadata": {"version": "12"}}
+    event_log = []
+
+    async def hybrid(query: str):
+        return [chunk]
+
+    async def graph(entity: str):
+        return [{**chunk, "relationships": [{"path_sources": [identity], "path_steps": labels}]}]
+
+    responses = iter([
+        AIMessage(content="", tool_calls=[{"name": "hybrid_search", "args": {"query": "pier"}, "id": "1"}]),
+        AIMessage(content="", tool_calls=[{"name": "graph_search", "args": {"entity": "Pier Procedure"}, "id": "2"}]),
+        AIMessage(content=Answer(claims=[Claim(kind="document", text=excerpt, source_ids=[identity])]).model_dump_json()),
+    ])
+
+    class Model:
+        def bind_tools(self, tools):
+            return self
+
+        async def ainvoke(self, messages):
+            return next(responses)
+
+    async def authorize():
+        return None
+
+    tools = [StructuredTool.from_function(coroutine=tool, name=name, description="Test evidence")
+             for name, tool in [("hybrid_search", hybrid), ("graph_search", graph)]]
+    settings = SimpleNamespace(research_token_budget=44000, research_provider_calls=4, research_tool_calls=4,
+                               research_search_attempts=4, research_context_chars=8500, research_timeout=15)
+    result = await run_research("What does the pier need?", Model(), tools, authorize, settings,
+                                trace_event=event_log.append, effective_on=date(2030, 2, 3))
+    event = next(item for item in result["observed"]["events"] if item["label"] == "graph_search")
+    assert event["discovered"] == 0 and event["graph_paths"] == [labels]
+    assert event["effective_on"] == "2030-02-03" and event["policy_versions"] == ["12"]
+    assert all("graph_paths" not in item and "effective_on" not in item for item in event_log)
 
 
 

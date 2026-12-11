@@ -1,5 +1,5 @@
 from typing import Literal
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
@@ -136,6 +136,9 @@ class ExecutionEvent(BaseModel):
     detail: str | None = None
     retrieved: int = 0
     discovered: int = 0
+    effective_on: date | None = None
+    policy_versions: list[str] = Field(default_factory=list)
+    graph_paths: list[list[str]] = Field(default_factory=list)
 
 
 class ExecutionTrace(BaseModel):
@@ -191,6 +194,7 @@ class ChatRequest(BaseModel):
     mode: Literal["auto", "basic", "semantic", "agent"] = "auto"
     allow_cloud: bool = False
     extract_graph_relationships: bool = False
+    effective_on: date | None = None
     offer_cloud_consent: bool = False
     cloud_providers: list[Literal["gemini", "groq", "openai"]] = Field(default_factory=list, max_length=3)
     question: str = Field(min_length=1, max_length=4000)

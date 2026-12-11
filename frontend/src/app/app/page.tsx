@@ -23,6 +23,7 @@ type ResearchStatus = {
   cloud_configured: boolean;
   cloud_providers?: CloudProvider[];
   semantic_memory_configured?: boolean;
+  graph_inference_configured?: boolean;
 };
 type PendingApproval = {
   provider: CloudProvider;
@@ -61,6 +62,8 @@ export default function WorkspacePage() {
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [researchMode, setResearchMode] = useState<ResearchMode>("auto");
+  const [effectiveOn, setEffectiveOn] = useState("");
+  const [extractRelationships, setExtractRelationships] = useState(false);
   const [cloudConsent, setCloudConsent] = useState(false);
   const [approval, setApproval] = useState<PendingApproval>();
   const [progress, setProgress] = useState("");
@@ -492,6 +495,8 @@ export default function WorkspacePage() {
     event.preventDefault();
     if (submissionInProgress.current || busy || loadingWorkspace || loadingMessages || !userId || !organizationId || !workspaceId || !conversationId || !question.trim()) return;
     const sentQuestion = question.trim();
+    const submittedDate = effectiveOn || undefined;
+    const submittedGraphInference = extractRelationships || undefined;
     if (searchScope.some((id) => !indexedDocuments.some((doc) => doc.id === id))) {
       setError("Remove unavailable documents from your selection before sending.");
       return;
@@ -509,9 +514,12 @@ export default function WorkspacePage() {
       return;
     }
     setCloudConsent(false);
+    setEffectiveOn("");
+    setExtractRelationships(false);
     setQuestion("");
     const submittedConversation = conversationId;
-    const fingerprint = JSON.stringify([conversationId, sentQuestion, researchMode, plannedMode, primaryProvider, [...searchScope].sort(), semanticMemory]);
+    const fingerprint = JSON.stringify([conversationId, sentQuestion, researchMode, plannedMode, primaryProvider,
+      [...searchScope].sort(), semanticMemory, submittedDate, submittedGraphInference]);
     const submissionId = retrySubmission.current?.fingerprint === fingerprint
       ? retrySubmission.current.id : crypto.randomUUID();
     submissionInProgress.current = true;
@@ -540,6 +548,8 @@ export default function WorkspacePage() {
           limit: 5,
           document_ids: searchScope,
           semantic_memory: semanticMemory,
+          effective_on: submittedDate,
+          extract_graph_relationships: submittedGraphInference,
           cloud_data_categories: ["question", "document_evidence", "earlier_questions"],
         }, correlationId);
         plannedSourceIds = automaticPlan.source_ids;
@@ -563,6 +573,8 @@ export default function WorkspacePage() {
         limit: 5,
         document_ids: searchScope,
         semantic_memory: allowCloud ? semanticMemory : undefined,
+        effective_on: submittedDate,
+        extract_graph_relationships: allowCloud ? submittedGraphInference : undefined,
         cloud_data_categories: allowCloud ? ["question", "document_evidence", "earlier_questions"] : undefined,
         planned_source_ids: plannedSourceIds,
         automatic: researchMode === "auto",
@@ -588,6 +600,10 @@ export default function WorkspacePage() {
         setApproval(undefined);
         if (decision !== "approve") {
           setQuestion(sentQuestion);
+          if (researchMode !== "auto") {
+            setEffectiveOn(submittedDate ?? "");
+            setExtractRelationships(!!submittedGraphInference);
+          }
           if (decision === "decline") {
             await api.delete(base + "/research-approval/" + submissionId, correlationId);
             if (researchMode === "auto") {
@@ -619,6 +635,7 @@ export default function WorkspacePage() {
         cloud_providers: allowCloud ? [primaryProvider] : [],
         cloud_data_categories: allowCloud ? ["question", "document_evidence", "earlier_questions"] : undefined,
         semantic_memory: allowCloud ? semanticMemory : undefined,
+        extract_graph_relationships: allowCloud ? submittedGraphInference : undefined,
         automatic_fallback: automaticFallback,
       }, correlationId);
       retrySubmission.current = null;
@@ -647,6 +664,8 @@ export default function WorkspacePage() {
       if (conversationIdRef.current !== submittedConversation) return;
       retrySubmission.current = { fingerprint, id: submissionId };
       setQuestion(sentQuestion);
+      setEffectiveOn(submittedDate ?? "");
+      setExtractRelationships(!!submittedGraphInference);
       setError(caught instanceof Error ? caught.message : "Unable to get answer");
     } finally {
       submissionInProgress.current = false;
@@ -920,6 +939,8 @@ export default function WorkspacePage() {
                     <option value="agent" disabled={!researchStatus?.cloud_configured}>Agentic Research</option>
                   </select>
                 </label>
+                <label>Policy effective on <input type="date" value={effectiveOn} disabled={sending}
+                  onChange={(event) => { setEffectiveOn(event.target.value); setCloudConsent(false); }} /></label>
                 {(researchMode === "agent" || researchMode === "auto") && researchStatus?.cloud_configured && (
                   <>
                   <label>Provider{" "}
@@ -938,6 +959,13 @@ export default function WorkspacePage() {
                     </label>
                   ) : <small>Automatic will request approval before sending complex research to {providerName(primaryProvider)}.</small>}
                   </>
+                )}
+                {researchStatus?.cloud_configured && researchStatus.graph_inference_configured &&
+                  (researchMode === "agent" || researchMode === "auto") && (
+                  <label><input type="checkbox" checked={extractRelationships} disabled={sending}
+                    onChange={(event) => { setExtractRelationships(event.target.checked); setCloudConsent(false); }} />
+                    Allow the approved provider to propose inferred relationships for this request
+                  </label>
                 )}
                 {researchStatus?.semantic_memory_configured && (researchMode === "agent" || researchMode === "auto") && (
                   <label><input type="checkbox" checked={semanticMemory} disabled={composerDisabled}

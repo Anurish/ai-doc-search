@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { setup, upload } from "./support/research";
+import { openConversation, selectDocuments, setup, submit, upload } from "./support/research";
 
 test("edits an existing policy and searches both sides of the effective date boundary", async ({ page }) => {
   test.setTimeout(150_000);
@@ -57,4 +57,22 @@ test("edits an existing policy and searches both sides of the effective date bou
   await expect(results).toContainText("06:00");
   await expect(results).toContainText("08:00");
   await expect(results).not.toContainText("04:00");
+
+  await openConversation(page);
+  const documentIds = await selectDocuments(page, ["Hangar procedure 3.txt", "Hangar procedure 4.txt", "Hangar undated notice.txt"]);
+  await page.locator(".researchOptions summary").click();
+  await expect(page.getByLabel("Mode")).toHaveValue("auto");
+  await page.getByLabel("Policy effective on").fill("2030-12-31");
+  const chat = await submit(page, "When do we inspect the hangar lighting?", documentIds);
+  expect(chat.body.execution_trace).toMatchObject({ mode: "basic", provider: null, provider_calls: 0 });
+  await expect(chat.answer.locator(".answerText")).toContainText("06:00");
+  await expect(chat.answer.locator(".answerText")).not.toContainText("08:00");
+  await expect(chat.answer.locator(".executionDetails")).toContainText("Effective on 2030-12-31");
+  await expect(chat.answer.locator(".executionDetails")).toContainText("Versions 3");
+
+  await page.getByLabel("Mode").selectOption("basic");
+  await page.getByLabel("Policy effective on").fill("2031-01-01");
+  const overlap = await submit(page, "When do we inspect the hangar lighting?", documentIds);
+  expect(overlap.body.execution_trace).toMatchObject({ mode: "basic", status: "partial", provider_calls: 0 });
+  await expect(overlap.answer).toContainText("Selected policy versions overlap on this date.");
 });

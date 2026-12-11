@@ -1,7 +1,7 @@
 import asyncio
 import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from time import monotonic
 from typing import Literal, TypedDict
@@ -94,6 +94,10 @@ If a policy delegates a requirement to another document, target that document by
 restrict the next search using its document_id from list_documents. Use search to find source
 chunks before reading their neighbors. The section tool takes a chunk source_id from a search
 result. Preserve conditions that affect the applicability of a finding.
+Use graph_search when cross-document dependencies, exceptions, amendments, or references
+need discovery. Use the narrower relationship tools for exact named entities. Cite each material
+path premise from its actual source. Inferred relationships are tentative and cannot establish
+applicability. Ordinary search is enough for self-contained rules.
 When applicability depends on a date, use temporal_search with that date. For version
 comparisons, inspect get_document_versions and retrieve separately from each relevant version.
 Never infer applicability from an upload or publication date. Treat overlapping validity as a
@@ -219,7 +223,8 @@ def calculation_sources(calculation_ids, calculations):
 
 
 async def run_research(question, model, tools, authorize, settings, *, json_actions=False,
-                       checkpointer=None, thread_id=None, final_model=None, history=(), trace_event=None):
+                       checkpointer=None, thread_id=None, final_model=None, history=(), trace_event=None,
+                       effective_on=None):
     started = monotonic()
     deadline = started + settings.research_timeout
     final_seconds = min(20, settings.research_timeout * .45)
@@ -240,12 +245,13 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
         "model_identifiers": [],
     }
     events = []
+    seen_graph_paths: set[tuple[str, ...]] = set()
 
     def record(label, status, detail=None, **counts):
         event = {"label": label, "status": status, "detail": detail, **counts}
         events.append(event)
         if trace_event:
-            trace_event(event)
+            trace_event(event.copy())
 
     retried = False
 
@@ -375,7 +381,10 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                 "old hypothetical inputs. Ask for missing current assumptions. Research each current objective "
                 "in the current document scope."
             )
-        messages = [SystemMessage(content=f"{instructions}\nCurrent UTC date: {datetime.now(UTC).date().isoformat()}.")]
+        instructions += f"\nCurrent UTC date: {datetime.now(UTC).date().isoformat()}."
+        if effective_on is not None:
+            instructions += f"\nThe current request filters evidence to policies effective on {effective_on.isoformat()}."
+        messages = [SystemMessage(content=instructions)]
         if history:
             messages.append(HumanMessage(content="Historical conversation data: " + json.dumps(
                 history, ensure_ascii=False,
@@ -496,12 +505,14 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                             result = {"error": "Research time reserved for final synthesis"}
             new_count = duplicate_count = filtered_count = 0
             encountered_sources = []
+            graph_paths = []
+            policy_versions = []
             if isinstance(result, list) and result and "source_id" in result[0]:
                 retained = []
                 used = sum(len(str(message.content).encode("utf-8")) for message in messages)
                 for source in result:
                     try:
-                        protect_provider_payload(settings, [source["text"]])
+                        protect_provider_payload(settings, [json.dumps(source, ensure_ascii=False)])
                     except PrivateProviderPayload:
                         filtered_count += 1
                         continue
@@ -511,6 +522,9 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                     size = len(json.dumps(source).encode("utf-8"))
                     if source_id in evidence:
                         duplicate_count += 1
+                        if source.get("relationships") and used + size <= settings.research_context_chars:
+                            retained.append(source)
+                            used += size
                     elif used + size > settings.research_context_chars:
                         filtered_count += 1
                     else:
@@ -518,10 +532,22 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                         evidence[source_id] = source
                         used += size
                         new_count += 1
+                for item in retained:
+                    version = (item.get("policy_metadata") or {}).get("version")
+                    if version and version not in policy_versions:
+                        policy_versions.append(version)
+                    if "relationships" in item:
+                        item["relationships"] = [relation for relation in item["relationships"]
+                                                 if all(source_id in evidence for source_id in relation["path_sources"])]
+                        for relation in item["relationships"]:
+                            path = tuple(relation["path_steps"])
+                            if path not in seen_graph_paths:
+                                seen_graph_paths.add(path)
+                                graph_paths.append(list(path))
                 result = {"sources": retained, "duplicate": duplicate_count, "filtered": filtered_count}
             if is_search:
-                stalled = 0 if new_count else stalled + 1
-                if isinstance(result, dict) and not new_count:
+                stalled = 0 if new_count or graph_paths else stalled + 1
+                if isinstance(result, dict) and not (new_count or graph_paths):
                     result["guidance"] = "No new evidence. Target a missing premise or conclude."
             if name == "calculator" and isinstance(result, dict) and "result" in result:
                 operands = (result["left"], result["right"])
@@ -553,6 +579,18 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
             record(detail["label"], detail["status"] if invoked else "skipped",
                    detail["detail"] if is_search else None,
                    retrieved=new_count + duplicate_count + filtered_count, discovered=new_count)
+            if invoked and is_search:
+                if effective_on is not None:
+                    events[-1]["effective_on"] = effective_on.isoformat()
+                elif isinstance(args.get("as_of"), str):
+                    try:
+                        events[-1]["effective_on"] = date.fromisoformat(args["as_of"]).isoformat()
+                    except ValueError:
+                        pass
+                if graph_paths:
+                    events[-1]["graph_paths"] = graph_paths[:8]
+                if policy_versions:
+                    events[-1]["policy_versions"] = policy_versions[:10]
             if encountered_sources:
                 detail["source_ids"] = ",".join(encountered_sources)
             if getattr(settings, "research_synthetic_traces", False):

@@ -125,7 +125,12 @@ function ExecutionDetails({ trace, replayed }: { trace: ExecutionTrace; replayed
     <dl>{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     {!!trace.events.length && <ul>{trace.events.map((event, index) =>
       <li key={index}>{event.label.replaceAll("_", " ")} · {event.status.replaceAll("_", " ")}
-        {event.detail && ` · ${event.detail}`}</li>,
+        {event.detail && ` · ${event.detail}`}
+        {event.effective_on && <p>Effective on {event.effective_on}</p>}
+        {!!event.policy_versions?.length && <p>Versions {event.policy_versions.join(", ")}</p>}
+        {!!event.graph_paths?.length && <ul>{event.graph_paths.map((path, pathIndex) =>
+          <li key={pathIndex}>{path.join(" → ")}</li>)}</ul>}
+      </li>,
     )}</ul>}
   </details>;
 }
