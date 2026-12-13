@@ -22,13 +22,13 @@ for (const provider of ["groq", "gemini"] as const) {
     for (const item of fixture.documents.filter((doc) => names.includes(doc.id))) {
       await upload(page, `${item.id}.txt`, item.text);
     }
-    await page.getByText("Policy versions and validity", { exact: true }).click();
     for (const name of names) {
-      await page.getByLabel("Policy document").selectOption({ label: `${name}.txt` });
+      await page.locator(".filename").filter({ hasText: `${name}.txt` }).click();
       await page.getByLabel("Valid from (inclusive)").fill("2030-04-01");
       await page.getByLabel("Confirmed open-ended").check();
       await page.getByRole("button", { name: "Save policy metadata" }).click();
       await expect(page.getByText("Policy metadata saved.")).toBeVisible();
+      await page.getByRole("button", { name: "Close", exact: true }).click();
     }
 
     await openConversation(page);

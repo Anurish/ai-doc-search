@@ -1,12 +1,14 @@
 "use client";
 
-import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { automaticExecutionMode } from "@/lib/automatic-research";
 import { ChatTurn, ScopePicker } from "./chat";
-import { DocumentPolicy } from "./document-policy";
-import { LocalSearch } from "./local-search";
+import dynamic from "next/dynamic";
+import { Icon, Library } from "./library";
+import "./studio.css";
+const Graph = dynamic(() => import("./graph"), { loading: () => <p role="status">Loading graph…</p> });
 import { useAuth } from "@/lib/auth";
 import type {
   ChatMessage,
@@ -38,7 +40,19 @@ type AutomaticPlan = {
 const providerName = (provider: CloudProvider) =>
   provider === "groq" ? "Groq" : provider === "openai" ? "OpenAI" : "Gemini";
 
-type Tab = "documents" | "chat";
+type Tab = "documents" | "chat" | "graph" | "settings";
+function redactUnavailable(history: ChatMessage[], documents: DocumentItem[]) {
+  const available = new Set(documents.map(d => d.id));
+  const missing = (message: ChatMessage) => message.role === "assistant" &&
+    (message.document_ids?.some(id => !available.has(id)) || message.citations.some(c => !available.has(c.document_id)));
+  if (!history.some(missing)) return history;
+  return history.map(item => missing(item)
+    ? {...item, content: "This answer used evidence that is no longer available.",
+      citations: [], execution_trace: null, execution_details: [], research_steps: [],
+      research_notice: null, research_mode: null, cloud_requests: null}
+    : item);
+}
+
 export default function WorkspacePage() {
   const router = useRouter();
   const { user, loading: authLoading, logout } = useAuth();
@@ -58,7 +72,7 @@ export default function WorkspacePage() {
   const [organizationSlug, setOrganizationSlug] = useState("");
   const [workspaceName, setWorkspaceName] = useState("");
   const [workspaceSlug, setWorkspaceSlug] = useState("");
-  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [refreshError, setRefreshError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [researchMode, setResearchMode] = useState<ResearchMode>("auto");
@@ -74,12 +88,10 @@ export default function WorkspacePage() {
   const primaryProvider = selectedProvider ?? researchStatus?.cloud_providers?.[0] ?? "gemini";
   const submissionInProgress = useRef(false);
   const [indexingId, setIndexingId] = useState<string | null>(null);
-  const [loadingWorkspace, setLoadingWorkspace] = useState(false);
+  const [loadingWorkspace, setLoadingWorkspace] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [loadedWorkspaceKey, setLoadedWorkspaceKey] = useState("");
-  const [documentSearch, setDocumentSearch] = useState("");
   const [conversationSearch, setConversationSearch] = useState("");
-  const [fileInputKey, setFileInputKey] = useState(0);
   const [error, setError] = useState("");
   const [selectionLoadedFor, setSelectionLoadedFor] = useState<string | null>(null);
   const messagesPaneRef = useRef<HTMLDivElement>(null);
@@ -99,25 +111,37 @@ export default function WorkspacePage() {
   const workspaceKey = `${organizationId}:${workspaceId}`;
 
   const indexingPending = documents.some((document) =>
-    document.status === "uploaded" || document.status === "processing",
+    document.status === "uploaded" || document.status === "processing" || document.policy_sync_pending,
   );
   useEffect(() => {
-    if (!organizationId || !workspaceId || !indexingPending || busy) return;
+    if (loadedWorkspaceKey !== workspaceKey || busy || sending) return;
     let active = true;
     let timer: number;
+    let fetching = false;
     const poll = async () => {
+      if (fetching) return;
+      fetching = true;
+      window.clearTimeout(timer);
       try {
         const items = await api.get<DocumentItem[]>(
           "/organizations/" + organizationId + "/workspaces/" + workspaceId + "/documents",
         );
-        if (active) setDocuments(items);
+        if (active) {
+          setDocuments(items);
+          setMessages(history => redactUnavailable(history, items));
+          setRefreshError(false);
+        }
+      } catch {
+        if (active) setRefreshError(true);
       } finally {
-        if (active) timer = window.setTimeout(() => { void poll().catch(() => {}); }, 2500);
+        fetching = false;
+        if (active) timer = window.setTimeout(poll, indexingPending ? 1800 : 30000);
       }
     };
-    timer = window.setTimeout(() => { void poll().catch(() => {}); }, 2500);
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [organizationId, workspaceId, indexingPending, busy]);
+    timer = window.setTimeout(poll, indexingPending ? 1800 : 30000);
+    window.addEventListener("focus", poll);
+    return () => { active = false; window.clearTimeout(timer); window.removeEventListener("focus", poll); };
+  }, [organizationId, workspaceId, indexingPending, busy, sending, loadedWorkspaceKey, workspaceKey, documents]);
 
   useEffect(() => {
     if (!authLoading && !userId) router.replace("/login");
@@ -143,11 +167,11 @@ export default function WorkspacePage() {
       setMessages([]);
       setScopeOverride(null);
       setQuestion("");
-      setLoadingWorkspace(false);
+      setLoadingWorkspace(true);
       setLoadingMessages(false);
       setLoadedWorkspaceKey("");
-      setUploadFile(null);
-      setFileInputKey((current) => current + 1);
+
+
       if (stored) {
         try {
           const selection = JSON.parse(stored) as {
@@ -158,7 +182,7 @@ export default function WorkspacePage() {
           };
           if (typeof selection.organizationId === "string") {
             setOrganizationId(selection.organizationId);
-            setLoadingWorkspace(Boolean(selection.organizationId));
+            setLoadingWorkspace(true);
           }
           if (typeof selection.workspaceId === "string") {
             setWorkspaceId(selection.workspaceId);
@@ -166,7 +190,7 @@ export default function WorkspacePage() {
           if (typeof selection.conversationId === "string") {
             setConversationId(selection.conversationId);
           }
-          if (selection.tab === "documents" || selection.tab === "chat") {
+          if (selection.tab === "documents" || selection.tab === "chat" || selection.tab === "graph") {
             setTab(selection.tab);
           }
         } catch {
@@ -295,7 +319,6 @@ export default function WorkspacePage() {
       .then((items) => {
         if (active) {
           setMessages(items);
-          setError("");
         }
       })
       .catch((caught) => {
@@ -360,35 +383,11 @@ export default function WorkspacePage() {
       );
       setWorkspaces((items) => [...items, created]);
       chooseWorkspace(created.id);
+      setTab("documents");
       setWorkspaceName("");
       setWorkspaceSlug("");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to create workspace");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function uploadDocument(event: FormEvent) {
-    event.preventDefault();
-    if (!userId || !organizationId || !workspaceId || !uploadFile) return;
-    setBusy(true);
-    setError("");
-    try {
-      const form = new FormData();
-      form.append("file", uploadFile);
-      await api.post<DocumentItem>(
-        `/organizations/${organizationId}/workspaces/${workspaceId}/documents`,
-        form,
-      );
-      setUploadFile(null);
-      setFileInputKey((current) => current + 1);
-      const items = await api.get<DocumentItem[]>(
-        `/organizations/${organizationId}/workspaces/${workspaceId}/documents`,
-      );
-      setDocuments(items);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Upload failed");
     } finally {
       setBusy(false);
     }
@@ -419,14 +418,9 @@ export default function WorkspacePage() {
       await api.delete(
         `/organizations/${organizationId}/workspaces/${workspaceId}/documents/${document.id}`,
       );
+      setScopeOverride(searchScope.filter(id => id !== document.id));
       setDocuments((items) => items.filter((item) => item.id !== document.id));
-      setMessages((items) => items.map((item) =>
-        item.role === "assistant" && (item.document_ids?.includes(document.id) ||
-          item.citations.some((citation) => citation.document_id === document.id))
-          ? { ...item, content: "This answer used evidence that is no longer available.",
-            citations: [], execution_trace: null, execution_details: [], research_steps: [],
-            research_notice: null, research_mode: null, cloud_requests: null }
-          : item));
+      setMessages(history => redactUnavailable(history, documents.filter(d => d.id !== document.id)));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to delete document");
     } finally {
@@ -434,7 +428,7 @@ export default function WorkspacePage() {
     }
   }
 
-  async function createConversation() {
+  async function createConversation(preserve = false) {
     if (!userId || !organizationId || !workspaceId) return;
     setBusy(true);
     setError("");
@@ -446,6 +440,7 @@ export default function WorkspacePage() {
       setConversations((items) => [conversation, ...items]);
       setResearchMode("auto");
       chooseConversation(conversation.id);
+      if (preserve) setScopeOverride(searchScope);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to create conversation");
     } finally {
@@ -676,15 +671,13 @@ export default function WorkspacePage() {
     }
   }
 
-  const visibleDocuments = documents.filter((document) =>
-    document.original_filename.toLowerCase().includes(documentSearch.trim().toLowerCase()),
-  );
   const visibleConversations = conversations.filter((conversation) =>
     conversation.title.toLowerCase().includes(conversationSearch.trim().toLowerCase()),
   );
 
   function chooseOrganization(id: string) {
     setOrganizationId(id);
+    setEffectiveOn(""); setExtractRelationships(false); setRefreshError(false);
     setMemoryNotice("");
     setSemanticMemory(false);
     setCloudConsent(false);
@@ -699,15 +692,16 @@ export default function WorkspacePage() {
     setQuestion("");
     setLoadingMessages(false);
     setLoadedWorkspaceKey("");
-    setUploadFile(null);
-    setFileInputKey((current) => current + 1);
-    setDocumentSearch("");
+
+
+
     setConversationSearch("");
     setError("");
   }
 
   function chooseWorkspace(id: string) {
     setWorkspaceId(id);
+    setEffectiveOn(""); setExtractRelationships(false); setRefreshError(false);
     setMemoryNotice("");
     setSemanticMemory(false);
     setCloudConsent(false);
@@ -720,9 +714,9 @@ export default function WorkspacePage() {
     setQuestion("");
     setLoadingMessages(false);
     setLoadedWorkspaceKey("");
-    setUploadFile(null);
-    setFileInputKey((current) => current + 1);
-    setDocumentSearch("");
+
+
+
     setConversationSearch("");
     setError("");
   }
@@ -745,21 +739,33 @@ export default function WorkspacePage() {
     return <main className="bootScreen"><div className="brandMark">D</div><p>Loading workspace…</p></main>;
   }
 
-  const activeOrganization = organizations.find((item) => item.id === organizationId);
+
   const activeWorkspace = workspaces.find((item) => item.id === workspaceId);
   const inheritedScope = messages.findLast((message) => message.role === "assistant")?.document_ids ?? [];
   const searchScope = scopeOverride ?? inheritedScope;
   const indexedDocuments = documents.filter((document) => document.status === "completed");
   const composerDisabled = !conversationId || loadingWorkspace || loadingMessages || sending || busy;
 
+  const path = "/organizations/" + organizationId + "/workspaces/" + workspaceId;
+  const ready = loadedWorkspaceKey === workspaceKey && !!activeWorkspace;
+  function save(item: DocumentItem) {
+    if (item.workspace_id !== workspaceId || item.organization_id !== organizationId) return;
+    setDocuments(items => items.some(d => d.id === item.id)
+      ? items.map(d => d.id === item.id ? item : d) : [item,...items]);
+  }
+
   return (
-    <main className="workspaceShell">
-      <aside className="sidebar">
-        <div className="sidebarBrand"><span className="brandMark">D</span><strong>DocuMind</strong></div>
-        <nav className="sideNav" aria-label="Workspace navigation">
-          <button className={tab === "documents" ? "active" : ""} aria-pressed={tab === "documents"} onClick={() => setTab("documents")}><span>◫</span>Documents</button>
-          <button className={tab === "chat" ? "active" : ""} aria-pressed={tab === "chat"} onClick={() => setTab("chat")}><span>✦</span>AI Assistant</button>
+    <main className="studio">
+      <aside className="rail">
+        <div className="logo"><span className="brandMark">D</span>DocuMind</div>
+        <nav aria-label="Workspace navigation">
+          {(["documents","chat","graph"] as const).map(key =>
+            <button key={key} disabled={busy || sending} aria-pressed={tab === key} onClick={() => setTab(key)}>
+              <Icon name={key === "documents" ? "library" : key}/>
+              {key === "documents" ? "Documents" : key === "chat" ? "AI Assistant" : "Knowledge Graph"}
+            </button>)}
         </nav>
+        <button className="manage" disabled={busy || sending} onClick={() => setTab("settings")}>+ Manage workspaces</button>
         <div className="tenantSection">
           <label>Organization
             <select value={organizationId} disabled={busy || sending} onChange={(event) => chooseOrganization(event.target.value)}>
@@ -768,7 +774,7 @@ export default function WorkspacePage() {
             </select>
           </label>
           <label>Workspace
-            <select value={workspaceId} disabled={busy || sending} onChange={(event) => chooseWorkspace(event.target.value)}>
+            <select value={workspaceId} disabled={busy || sending || !organizationId} onChange={(event) => chooseWorkspace(event.target.value)}>
               <option value="">Select workspace</option>
               {workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
@@ -781,123 +787,45 @@ export default function WorkspacePage() {
             logout().then(() => router.replace("/login")).catch(() => {
               setError("Unable to sign out. Try again.");
             });
-          }} title="Sign out">↪</button>
+          }} aria-label="Sign out" title="Sign out"><Icon name="logout"/></button>
         </div>
+
       </aside>
-
-      <section className="workspaceMain">
-        <header className="topbar">
-          <div>
-            <p>{activeOrganization?.name ?? "Organization"}</p>
-            <h1>{activeWorkspace?.name ?? "Select a workspace"}</h1>
-          </div>
-          <div className="mobileTenantControls">
-            <label>
-              Organization
-              <select value={organizationId} disabled={busy || sending} onChange={(event) => chooseOrganization(event.target.value)}>
-                <option value="">Select organization</option>
-                {organizations.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </select>
-            </label>
-            <label>
-              Workspace
-              <select value={workspaceId} disabled={busy || sending} onChange={(event) => chooseWorkspace(event.target.value)}>
-                <option value="">Select workspace</option>
-                {workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </select>
-            </label>
-          </div>
-        </header>
-
+      <section className="stage">
+        <header className="crumb"><Icon name="library"/><h1>{activeWorkspace?.name ?? "Workspace setup"}</h1></header>
         {error && <div className="workspaceError" role="alert">{error}<button aria-label="Dismiss error" onClick={() => setError("")}>×</button></div>}
-
-        {tab === "documents" ? (
-          <div className="contentGrid">
-            <section className="panel documentPanel">
-              <div className="panelHeader">
-                <div><p className="eyebrow">Library</p><h2>Documents</h2></div>
-                <div className="documentTools">
-                  <input
-                    className="searchInput"
-                    type="search"
-                    aria-label="Search documents"
-                    placeholder="Search files"
-                    value={documentSearch}
-                    onChange={(event) => setDocumentSearch(event.target.value)}
-                  />
-                  <span className="countBadge">{documents.length}</span>
-                </div>
-              </div>
-              {loadingWorkspace ? (
-                <div className="loadingState" role="status">Loading workspace…</div>
-              ) : !activeWorkspace ? (
-                <div className="emptyState"><div className="emptyIcon">D</div><h3>Select a workspace</h3><p>Choose an organization and workspace to view its documents.</p></div>
-              ) : documents.length === 0 ? (
-                <div className="emptyState"><div className="emptyIcon">PDF</div><h3>No documents yet</h3><p>Upload your first PDF, DOCX, XLSX, CSV, or PPTX file.</p></div>
-              ) : visibleDocuments.length === 0 ? (
-                <div className="loadingState">No files match “{documentSearch}”.</div>
-              ) : (
-                <div className="documentList">
-                  {visibleDocuments.map((document) => (
-                    <article className={`documentRow${researchStatus?.semantic_configured && document.status === "completed" ? " withReindex" : ""}`} key={document.id}>
-                      <div className="fileIcon">{document.original_filename.split(".").pop()?.toUpperCase().slice(0, 4)}</div>
-                      <div className="fileInfo"><strong title={document.original_filename}>{document.original_filename}</strong><small>{(document.byte_size / 1024).toFixed(1)} KB</small></div>
-                      <span className={`statusBadge status-${document.status}`} title={document.processing_note ?? undefined}>
-                        {indexingId === document.id ? "Indexing" : document.processing_note ? "OCR required" : document.status}
-                      </span>
-                      {researchStatus?.semantic_configured && document.status === "completed" && (
-                        <button className="iconButton" type="button" disabled={indexingId !== null}
-                          onClick={() => reindexDocument(document)} aria-label={`Re-index ${document.original_filename}`} title="Re-index">?</button>
-                      )}
-                      <button className="iconButton" onClick={() => downloadDocument(document)} title="Download" aria-label={`Download ${document.original_filename}`}>↓</button>
-                      <button className="iconButton danger" disabled={busy || sending} onClick={() => deleteDocument(document)} title="Delete" aria-label={`Delete ${document.original_filename}`}>×</button>
-                    </article>
-                  ))}
-                </div>
-              )}
-            </section>
-            <aside className="rightColumn">
-              {activeWorkspace && (
-                <LocalSearch key={workspaceKey}
-                  path={"/organizations/" + organizationId + "/workspaces/" + workspaceId}
-                  documents={documents} />
-              )}
-              {activeWorkspace && documents.length > 0 && (
-                <DocumentPolicy key={workspaceKey}
-                  path={`/organizations/${organizationId}/workspaces/${workspaceId}`}
-                  documents={documents}
-                  onSaved={(saved) => setDocuments((items) => items.map((item) => item.id === saved.id ? saved : item))} />
-              )}
-              <section className="panel compactPanel">
-                <h3>Upload document</h3>
-                <form onSubmit={uploadDocument} className="compactForm">
-                  <label className="filePicker"><input key={fileInputKey} type="file" accept=".pdf,.docx,.txt,.xlsx,.csv,.pptx" onChange={(event: ChangeEvent<HTMLInputElement>) => setUploadFile(event.target.files?.[0] ?? null)} /><span>{uploadFile?.name ?? "Choose a file"}</span></label>
-                  <button className="primaryButton" disabled={!uploadFile || busy || !workspaceId}>{busy ? "Uploading…" : "Upload"}</button>
-                </form>
-              </section>
+        {refreshError && <p role="alert">Document refresh failed. Showing the last successful update. Retrying…</p>}
+        {loadingWorkspace ? <p role="status">Loading workspace…</p> :
+          tab === "settings" || !activeWorkspace ? <div className="settings">
               <section className="panel compactPanel">
                 <h3>Create organization</h3>
                 <form onSubmit={createOrganization} className="compactForm">
-                  <input value={organizationName} onChange={(event) => setOrganizationName(event.target.value)} placeholder="Organization name" required />
-                  <input value={organizationSlug} onChange={(event) => setOrganizationSlug(event.target.value)} placeholder="organization-slug" pattern="^[a-z0-9]+(?:-[a-z0-9]+)*$" required />
+                  <input value={organizationName} onChange={(event) => setOrganizationName(event.target.value)} aria-label="Organization name" placeholder="Organization name" required />
+                  <input value={organizationSlug} onChange={(event) => setOrganizationSlug(event.target.value)} aria-label="organization-slug" placeholder="organization-slug" pattern="^[a-z0-9]+(?:-[a-z0-9]+)*$" required />
                   <button className="secondaryButton" disabled={busy || sending}>Create organization</button>
                 </form>
               </section>
               <section className="panel compactPanel">
                 <h3>Create workspace</h3>
                 <form onSubmit={createWorkspace} className="compactForm">
-                  <input value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} placeholder="Workspace name" required />
-                  <input value={workspaceSlug} onChange={(event) => setWorkspaceSlug(event.target.value)} placeholder="workspace-slug" pattern="^[a-z0-9]+(?:-[a-z0-9]+)*$" required />
+                  <input value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} aria-label="Workspace name" placeholder="Workspace name" required />
+                  <input value={workspaceSlug} onChange={(event) => setWorkspaceSlug(event.target.value)} aria-label="workspace-slug" placeholder="workspace-slug" pattern="^[a-z0-9]+(?:-[a-z0-9]+)*$" required />
                   <button className="secondaryButton" disabled={busy || sending || !organizationId}>Create workspace</button>
                 </form>
               </section>
-            </aside>
-          </div>
-        ) : (
+
+          </div> : !ready ? <button className="quiet" onClick={() => window.location.reload()}>Retry loading workspace</button> :
+          tab === "graph" ? <Graph key={workspaceKey} path={path} documents={indexedDocuments}/> :
+          tab === "documents" ? <Library key={workspaceKey} path={path} busy={busy} setBusy={setBusy}
+            documents={documents} save={save} download={downloadDocument} remove={deleteDocument}
+            indexing={indexingId} reindex={researchStatus?.semantic_configured ? reindexDocument : undefined}
+            selected={searchScope.filter(id => indexedDocuments.some(d => d.id === id))}
+            select={ids => {setScopeOverride(ids); setCloudConsent(false);}}
+            ask={() => {setTab("chat"); if (!conversationId) void createConversation(true);}}/> : (
           <div className="chatLayout">
             <aside className="conversationRail">
               <div className="panelHeader"><h2>Conversations</h2></div>
-              <button className="secondaryButton fullButton" onClick={createConversation} disabled={busy || sending || !workspaceId}>+ New conversation</button>
+              <button className="secondaryButton fullButton" onClick={() => createConversation()} disabled={busy || sending || !workspaceId}>+ New conversation</button>
               <select className="mobileHistory" aria-label="Conversation history" value={conversationId} disabled={busy || sending || loadingWorkspace || !conversations.length} onChange={(event) => chooseConversation(event.target.value)}>
                 {!conversationId && <option value="">Conversation history</option>}
                 {conversations.map((item) => <option key={item.id} value={item.id}>{item.title} · {new Date(item.created_at).toLocaleDateString()}</option>)}
@@ -922,14 +850,14 @@ export default function WorkspacePage() {
             </aside>
             <section className="chatPanel">
               <header className="chatToolbar">
-                <h2>Document chat</h2>
+                <h2>AI Assistant</h2>
                 <ScopePicker documents={indexedDocuments} selected={searchScope} onChange={(scope) => { setScopeOverride(scope); setCloudConsent(false); }} disabled={composerDisabled} />
               </header>
               <details className="researchOptions">
-                <summary>Research options</summary>
+                <summary>Research options · {researchMode === "auto" ? "Automatic" : researchMode === "basic" ? "Local Search" : researchMode === "semantic" ? "Semantic" : providerName(primaryProvider)} {effectiveOn}</summary>
                 <div className="researchControls">
                 <label>Mode{" "}
-                  <select value={researchMode} disabled={sending} onChange={(event) => {
+                  <select aria-label="Mode" value={researchMode} disabled={sending} onChange={(event) => {
                     setResearchMode(event.target.value as ResearchMode);
                     setCloudConsent(false);
                   }}>
@@ -996,7 +924,7 @@ export default function WorkspacePage() {
                         ))}
                       </div>
                     )}
-                    {!conversationId && <button className="primaryButton emptyAction" onClick={createConversation} disabled={busy || !workspaceId}>Create conversation</button>}
+                    {!conversationId && <button className="primaryButton emptyAction" onClick={() => createConversation()} disabled={busy || !workspaceId}>Create conversation</button>}
                     {conversationId && !documents.length && <button className="secondaryButton emptyAction" onClick={() => setTab("documents")}>Open documents</button>}
                   </div>
                 ) : messages.map((message) => <ChatTurn key={message.id} message={message} documents={documents} />)}

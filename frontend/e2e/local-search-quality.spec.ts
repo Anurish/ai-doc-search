@@ -11,7 +11,6 @@ test("Automatic presents concise Cedarworks findings and escalates gaps with con
   page.on("requestfailed", (request) => browserErrors.push(`${request.method()} ${request.url()}`));
   await setup(page);
   await page.locator('input[type="file"]').setInputFiles(resolve("..", "samples", filename));
-  await page.getByRole("button", { name: "Upload", exact: true }).click();
   await expect(page.locator(".documentRow").filter({ hasText: filename })
     .getByText("completed", { exact: true })).toBeVisible({ timeout: 180_000 });
   await openConversation(page);
@@ -121,7 +120,6 @@ test("Automatic uses local excerpts for an unseen paraphrase and preserves distr
   test.setTimeout(180_000);
   await setup(page);
   await page.locator('input[type="file"]').setInputFiles(resolve("..", "samples", filename));
-  await page.getByRole("button", { name: "Upload", exact: true }).click();
   await expect(page.locator(".documentRow").filter({ hasText: filename })
     .getByText("completed", { exact: true })).toBeVisible({ timeout: 180_000 });
   await openConversation(page);

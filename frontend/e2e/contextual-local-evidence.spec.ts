@@ -8,7 +8,6 @@ test("Automatic retains dependent exclusions, conditions, and deadlines in Cedar
   test.setTimeout(240_000);
   await setup(page);
   await page.locator('input[type="file"]').setInputFiles(resolve("..", "samples", cedarworks));
-  await page.getByRole("button", { name: "Upload", exact: true }).click();
   await expect(page.locator(".documentRow").filter({ hasText: cedarworks })
     .getByText("completed", { exact: true })).toBeVisible({ timeout: 180_000 });
   await openConversation(page);

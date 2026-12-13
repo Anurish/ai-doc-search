@@ -8,7 +8,6 @@ test("Automatic uses cited local retrieval for facts and requires approval for c
   test.setTimeout(180_000);
   await setup(page);
   await page.locator('input[type="file"]').setInputFiles(resolve("..", "samples", cedarworks));
-  await page.getByRole("button", { name: "Upload", exact: true }).click();
   await expect(page.locator(".documentRow").filter({ hasText: cedarworks })
     .getByText("completed", { exact: true })).toBeVisible({ timeout: 180_000 });
   await openConversation(page);

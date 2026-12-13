@@ -8,9 +8,7 @@ test("edits an existing policy and searches both sides of the effective date bou
   await upload(page, "Hangar procedure 4.txt", "Hangar inspection\nVersion: 4\nValid from: 2031-01-01\nInspect the hangar lighting at 08:00.");
   await upload(page, "Hangar undated notice.txt", "Inspect the hangar lighting at 04:00.");
 
-  await page.getByText("Policy versions and validity", { exact: true }).click();
-  const edit = page.getByLabel("Policy document");
-  await edit.selectOption({ label: "Hangar procedure 3.txt" });
+  await page.locator(".filename").filter({ hasText: "Hangar procedure 3.txt" }).click();
   await expect(page.getByLabel("Valid to (exclusive)")).toHaveValue("2031-01-01");
   await page.getByRole("button", { name: "Create family ID" }).click();
   const family = await page.getByLabel("Document family ID").inputValue();
@@ -18,7 +16,8 @@ test("edits an existing policy and searches both sides of the effective date bou
   await page.getByRole("button", { name: "Save policy metadata" }).click();
   await expect(page.getByText("Policy metadata saved.")).toBeVisible();
 
-  await edit.selectOption({ label: "Hangar procedure 4.txt" });
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.locator(".filename").filter({ hasText: "Hangar procedure 4.txt" }).click();
   await page.getByLabel("Document family ID").fill(family);
   await page.getByLabel("Supersedes").selectOption({ label: "Hangar procedure 3.txt" });
   await page.getByLabel("Confirmed open-ended").check();
@@ -27,6 +26,8 @@ test("edits an existing policy and searches both sides of the effective date bou
   await page.getByRole("button", { name: "Save policy metadata" }).click();
   await expect(page.getByText("Policy metadata saved.")).toBeVisible();
 
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Search contents" }).click();
   const search = page.getByRole("region", { name: "Local document search" });
   const results = search.getByLabel("Local search results");
   await search.getByLabel("Local search query").fill("When do we inspect the hangar lighting?");
@@ -48,16 +49,21 @@ test("edits an existing policy and searches both sides of the effective date bou
   await search.getByRole("button", { name: "Search locally" }).click();
   await expect(search.getByText("No passages with known validity on that date.")).toBeVisible();
 
-  await edit.selectOption({ label: "Hangar procedure 3.txt" });
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.locator(".filename").filter({ hasText: "Hangar procedure 3.txt" }).click();
   await page.getByLabel("Valid to (exclusive)").fill("2031-02-01");
   await page.getByRole("button", { name: "Save policy metadata" }).click();
   await expect(page.getByText("Policy metadata saved.")).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Search contents" }).click();
+  await search.getByLabel("Local search query").fill("When do we inspect the hangar lighting?");
   await search.getByLabel("Effective on").fill("2031-01-01");
   await search.getByRole("button", { name: "Search locally" }).click();
   await expect(results).toContainText("06:00");
   await expect(results).toContainText("08:00");
   await expect(results).not.toContainText("04:00");
 
+  await page.getByRole("button", { name: "Close", exact: true }).click();
   await openConversation(page);
   const documentIds = await selectDocuments(page, ["Hangar procedure 3.txt", "Hangar procedure 4.txt", "Hangar undated notice.txt"]);
   await page.locator(".researchOptions summary").click();

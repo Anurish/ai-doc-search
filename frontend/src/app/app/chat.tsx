@@ -82,7 +82,28 @@ function AnswerText({ text, sources }: { text: string; sources: string[] }) {
     blocks.push(<ul key={blocks.length}>{bullets.map((line, i) => <li key={i}>{formatEmphasis(line, sources)}</li>)}</ul>);
     bullets = [];
   }
-  for (const line of text.split(/\r?\n/)) {
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.trimStart().startsWith("```")) {
+      flushBullets();
+      const code = [];
+      while (++i < lines.length && !lines[i].trimStart().startsWith("```")) code.push(lines[i]);
+      blocks.push(<pre key={blocks.length}><code>{code.join("\n")}</code></pre>);
+      continue;
+    }
+    if (line.includes("|") && /^\s*\|?\s*:?-{3,}:?\s*\|/.test(lines[i+1] ?? "")) {
+      flushBullets();
+      const cells = (row: string) => row.trim().replace(/^\||\|$/g,"").split("|");
+      const rows = [];
+      i++;
+      while (lines[i+1]?.includes("|")) rows.push(cells(lines[++i]));
+      blocks.push(<div className="scroll" key={blocks.length}><table>
+        <thead><tr>{cells(line).map((v,j) => <th key={j}>{formatEmphasis(v,sources)}</th>)}</tr></thead>
+        <tbody>{rows.map((row,k) => <tr key={k}>{row.map((v,j) => <td key={j}>{formatEmphasis(v,sources)}</td>)}</tr>)}</tbody>
+      </table></div>);
+      continue;
+    }
     const bullet = line.match(/^\s*[-*•]\s+(.+)$/);
     if (bullet) {
       bullets.push(bullet[1]);
@@ -93,7 +114,7 @@ function AnswerText({ text, sources }: { text: string; sources: string[] }) {
     if (trimmed) {
       const heading = trimmed.match(/^#{1,6}\s+(.+)$/);
       blocks.push(heading
-        ? <p className="answerHeading" key={blocks.length}>{formatEmphasis(heading[1], sources)}</p>
+        ? <h3 className="answerHeading" key={blocks.length}>{formatEmphasis(heading[1], sources)}</h3>
         : <p key={blocks.length}>{formatEmphasis(trimmed, sources)}</p>);
     }
   }
@@ -143,6 +164,8 @@ export function ChatTurn({ message, documents }: { message: ChatMessage; documen
     <article className="chatMessage assistant" aria-label="DocuMind answer">
       {message.research_notice && <p role="status">{message.research_notice}</p>}
 
+      {message.execution_trace?.outcome.includes("rate_limit") && <p role="status">Provider rate limit reached. Wait before retrying or use Local Search.</p>}
+      {message.execution_trace?.status === "partial" && <p role="status">Partial answer · Check the cited evidence and limitations.</p>}
       <div className="answerByline"><span aria-hidden="true" className="assistantMark">D</span>DocuMind</div>
       {message.research_mode && (
         <small>

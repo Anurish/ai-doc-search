@@ -33,12 +33,20 @@ test("register, sign in again, and open the document and chat views", async ({ p
   await page.reload();
   await expect(page.getByText(email)).toBeVisible();
 
-  await expect(page.getByRole("button", { name: "Documents" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByPlaceholder("Organization name").fill("Sign-in verification");
+  await page.getByPlaceholder("organization-slug").fill("signin-" + randomUUID());
+  await page.getByRole("button", { name: "Create organization" }).click();
+  await page.getByPlaceholder("Workspace name").fill("Empty library");
+  await page.getByPlaceholder("workspace-slug").fill("empty");
+  await page.getByRole("button", { name: "Create workspace" }).click();
+  await expect(page.getByText(/No documents yet/)).toBeVisible();
+
+  await expect(page.getByRole("button", { name: "Documents", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("heading", { name: "Documents", exact: true })).toBeVisible();
   const chat = page.getByRole("button", { name: "AI Assistant" });
   await chat.click();
   await expect(chat).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("heading", { name: "Document chat" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "AI Assistant" })).toBeVisible();
   await page.getByTitle("Sign out").click();
   await expect(page).toHaveURL(/\/login$/);
 });

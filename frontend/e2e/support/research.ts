@@ -21,7 +21,6 @@ export async function upload(page: Page, name: string, text: string) {
   await page.locator('input[type="file"]').setInputFiles({
     name, mimeType: "text/plain", buffer: Buffer.from(text),
   });
-  await page.getByRole("button", { name: "Upload", exact: true }).click();
   await expect(page.locator(".documentRow").filter({ hasText: name })
     .getByText("completed", { exact: true })).toBeVisible({ timeout: 90_000 });
 }

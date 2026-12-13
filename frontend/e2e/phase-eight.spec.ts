@@ -76,7 +76,7 @@ test("historical Phase 8 browser cloud probe reports the actual Gemini result", 
   await library(page, new Set(item.scope));
   await openConversation(page);
   const documents = await selectDocuments(page, item.scope.map((doc) => doc + ".txt"));
-  await page.getByText("Research options", { exact: true }).click();
+  await page.locator(".researchOptions summary").click();
   await page.getByLabel("Mode").selectOption("agent");
   await page.getByLabel("Provider").selectOption("gemini");
   const { answer, body } = await submit(page, item.question, documents, "gemini");

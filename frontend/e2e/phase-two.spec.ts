@@ -39,11 +39,11 @@ test("ingest, preview and search selected files across a reload", async ({ page 
   const picker = page.locator('input[type="file"]');
   for (const name of ["sample.pdf", "sample.docx", "sample.txt", "sample.csv"]) {
     await picker.setInputFiles(resolve("e2e/fixtures", name));
-    await page.getByRole("button", { name: "Upload", exact: true }).click();
     const document = page.locator(".documentRow").filter({ hasText: name });
     await expect(document.getByText("completed", { exact: true })).toBeVisible({ timeout: 90_000 });
   }
 
+  await page.getByRole("button", { name: "Search contents" }).click();
   const selector = page.getByLabel("Documents to search");
   const results = page.getByLabel("Local search results");
   await selector.selectOption([{ label: "sample.pdf" }]);
@@ -57,24 +57,29 @@ test("ingest, preview and search selected files across a reload", async ({ page 
   const passage = results.getByRole("article").filter({ hasText: "Seal replacement requires" });
   await expect(passage.getByRole("heading", { name: "sample.docx · Maintenance" })).toBeVisible();
   await expect(results.getByText("sample.pdf")).toHaveCount(0);
-  await page.getByLabel("Preview document").selectOption({ label: "sample.docx" });
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.locator(".filename").filter({ hasText: "sample.docx" }).click();
   const preview = page.getByLabel("Document preview");
   await expect(preview.getByRole("article").filter({ hasText: "TR-19" })
     .getByRole("heading", { name: "Maintenance" })).toBeVisible();
 
   await page.reload();
   await expect(page.locator(".documentRow")).toHaveCount(4);
+  await page.getByRole("button", { name: "Search contents" }).click();
   await selector.selectOption([{ label: "sample.txt" }]);
   await page.getByLabel("Local search query").fill("ORIGAMI-517");
   await page.getByRole("button", { name: "Search locally" }).click();
   await expect(results.getByText("sample.txt", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.locator(".filename").filter({ hasText: "sample.txt" }).click();
   page.once("dialog", (dialog) => void dialog.accept());
   await page.getByRole("button", { name: "Delete sample.txt" }).click();
   await expect(page.locator(".documentRow").filter({ hasText: "sample.txt" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Search contents" }).click();
   await expect(results.getByText("sample.txt")).toHaveCount(0);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
 
   await picker.setInputFiles({ name: "corrupt.pdf", mimeType: "application/pdf", buffer: Buffer.from("corrupt") });
-  await page.getByRole("button", { name: "Upload", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "File content does not match" })).toBeVisible();
   expect(failures).toEqual([]);
   await page.getByTitle("Sign out").click();

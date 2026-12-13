@@ -7,7 +7,6 @@ test("OpenAI consent reaches the selected provider and reports its live failure 
   await setup(page);
   const filename = "Cedarworks-Company-Policy.pdf";
   await page.locator('input[type="file"]').setInputFiles(resolve("..", "samples", filename));
-  await page.getByRole("button", { name: "Upload", exact: true }).click();
   await expect(page.locator(".documentRow").filter({ hasText: filename })
     .getByText("completed", { exact: true })).toBeVisible({ timeout: 180_000 });
   await openConversation(page);

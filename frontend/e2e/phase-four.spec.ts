@@ -22,7 +22,7 @@ test("requires fresh consent when retrying the same durable submission", async (
   const question = "What does this workspace establish about shipment timing?";
   const input = page.getByLabel("Ask your documents");
   await input.fill(question);
-  await page.getByText("Research options", { exact: true }).click();
+  await page.locator(".researchOptions summary").click();
   await page.getByLabel("Mode").selectOption("agent");
   await page.getByLabel("Provider").selectOption("groq");
   const consent = page.getByRole("checkbox", { name: /Allow Groq/ });

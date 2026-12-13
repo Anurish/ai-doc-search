@@ -24,7 +24,6 @@ test("binds cloud consent to the current question and selection", async ({ page 
     await page.locator('input[type="file"]').setInputFiles({
       name, mimeType: "text/plain", buffer: Buffer.from(`The target temperature is ${value}.`),
     });
-    await page.getByRole("button", { name: "Upload", exact: true }).click();
     await expect(page.locator(".documentRow").filter({ hasText: name })
       .getByText("completed", { exact: true })).toBeVisible({ timeout: 90_000 });
   }
@@ -33,7 +32,7 @@ test("binds cloud consent to the current question and selection", async ({ page 
   await page.getByRole("button", { name: "New conversation" }).click();
   const input = page.getByLabel("Ask your documents");
   await input.fill("What is the target temperature?");
-  await page.getByText("Research options", { exact: true }).click();
+  await page.locator(".researchOptions summary").click();
   await page.getByLabel("Mode").selectOption("agent");
   await page.getByLabel("Provider").selectOption("gemini");
   const consent = page.getByRole("checkbox", { name: /Allow Gemini/ });

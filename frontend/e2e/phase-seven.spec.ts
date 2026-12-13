@@ -20,8 +20,9 @@ test("local scope, citation details, persistence, memory clear and deletion", as
   });
   await upload(page, "benefits.txt", benefits);
   await upload(page, "agreement.txt", agreement);
-  await page.getByLabel("Preview document").selectOption({ label: "benefits.txt" });
+  await page.locator(".filename").filter({ hasText: "benefits.txt" }).click();
   await expect(page.getByLabel("Document preview")).toContainText(benefits);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
   await openConversation(page);
   const firstIds = await selectDocuments(page, ["benefits.txt"]);
   const first = await submit(page, "What are the employee benefits?", firstIds);
@@ -38,18 +39,19 @@ test("local scope, citation details, persistence, memory clear and deletion", as
   await expect(next.answer).not.toContainText("benefits.txt");
   await page.reload();
   await expect(page.getByLabel("DocuMind answer")).toHaveCount(2);
-  await page.getByText("Research options", { exact: true }).click();
+  await page.locator(".researchOptions summary").click();
   await page.getByRole("button", { name: "Clear research memory" }).click();
   await expect(page.getByText("Research memory cleared for this conversation.")).toBeVisible();
   await expect(page.getByLabel("DocuMind answer")).toHaveCount(2);
   await page.getByRole("navigation", { name: "Workspace navigation" })
     .getByRole("button", { name: "Documents" }).click();
   page.once("dialog", (dialog) => dialog.accept());
+  await page.locator(".filename").filter({ hasText: "agreement.txt" }).click();
   await page.getByRole("button", { name: "Delete agreement.txt" }).click();
   await expect(page.locator(".documentRow").filter({ hasText: "agreement.txt" })).toHaveCount(0);
   await page.getByRole("button", { name: "AI Assistant" }).click();
   await expect(page.getByLabel("DocuMind answer").last()).toContainText("evidence that is no longer available");
-  await page.getByText("Research options", { exact: true }).click();
+  await page.locator(".researchOptions summary").click();
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Delete conversation" }).click();
   await expect(page.getByLabel("DocuMind answer")).toHaveCount(0);
@@ -84,7 +86,7 @@ test("a lost local response replays one committed turn", async ({ page }) => {
 test("cloud decline and expiration stop dispatch", async ({ page }) => {
   await setup(page);
   await openConversation(page);
-  await page.getByText("Research options", { exact: true }).click();
+  await page.locator(".researchOptions summary").click();
   await page.getByLabel("Mode").selectOption("agent");
   const input = page.getByLabel("Ask your documents");
   const consent = page.getByRole("checkbox", { name: /Allow (Gemini|Groq)/ });
@@ -111,7 +113,7 @@ test("pending browser approval survives an isolated API restart", async ({ page 
   test.setTimeout(150_000);
   await setup(page);
   await openConversation(page);
-  await page.getByText("Research options", { exact: true }).click();
+  await page.locator(".researchOptions summary").click();
   await page.getByLabel("Mode").selectOption("agent");
   await page.getByLabel("Provider").selectOption("groq");
   await page.getByLabel("Ask your documents").fill("Does the selected evidence specify a filing interval?");
@@ -151,7 +153,7 @@ test("configured semantic memory is opt-in and clears from future turns", async 
   for (const topic of ["freight freight", "cargo", "routing", "delivery"]) {
     await submit(page, `Which ${topic} records are available?`, []);
   }
-  await page.getByText("Research options", { exact: true }).click();
+  await page.locator(".researchOptions summary").click();
   await page.getByLabel("Mode").selectOption("agent");
   await page.getByLabel("Provider").selectOption("groq");
   const semantic = page.getByRole("checkbox", { name: "Use long-term semantic memory for this request" });
@@ -173,7 +175,7 @@ test("partial provider result renders only approved claims and opens the citatio
   await setup(page);
   await upload(page, "benefits.txt", benefits);
   await openConversation(page);
-  await page.getByText("Research options", { exact: true }).click();
+  await page.locator(".researchOptions summary").click();
   await page.getByLabel("Mode").selectOption("agent");
   await page.getByLabel("Provider").selectOption("groq");
   const ids = await selectDocuments(page, ["benefits.txt"]);
@@ -196,7 +198,7 @@ test("live Gemini follow-ups keep objectives, assumptions and evidence scoped", 
   await upload(page, "benefits.txt", benefits);
   await upload(page, "agreement.txt", agreement);
   await openConversation(page);
-  await page.getByText("Research options", { exact: true }).click();
+  await page.locator(".researchOptions summary").click();
   await page.getByLabel("Mode").selectOption("agent");
   await page.getByLabel("Provider").selectOption("gemini");
   const firstIds = await selectDocuments(page, ["benefits.txt"]);

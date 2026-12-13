@@ -65,14 +65,15 @@ test("real UI: Local Search and Groq agent research use current selected evidenc
 
   const picker = page.locator('input[type="file"]');
   await picker.setInputFiles(resolve("..", "samples", cedarworks));
-  await page.getByRole("button", { name: "Upload", exact: true }).click();
   await expect(page.locator(".documentRow").filter({ hasText: cedarworks })
     .getByText("completed", { exact: true })).toBeVisible({ timeout: 180_000 });
 
+  await page.getByRole("button", { name: "Search contents" }).click();
   await page.getByLabel("Local search query").fill(questions[0]);
   await page.getByRole("button", { name: "Search locally" }).click();
   await expect(page.getByLabel("Local search results").getByText(/90 calendar days of employment/))
     .toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Close", exact: true }).click();
 
   await page.getByRole("button", { name: "AI Assistant" }).click();
   await page.getByRole("button", { name: "+ New conversation" }).click();
@@ -192,7 +193,6 @@ test("real UI: Local Search and Groq agent research use current selected evidenc
     name: "tamarisk-terms.txt", mimeType: "text/plain",
     buffer: Buffer.from("Tamarisk rendering-engine agreement. Deliver renewal notice at least 45 days before term expiry. Transfer or assignment requires the licensor's prior written consent. This article sets no exclusivity terms. See the Recovery Schedule for service recovery obligations.", "utf8"),
   });
-  await page.getByRole("button", { name: "Upload", exact: true }).click();
   await expect(page.locator(".documentRow").filter({ hasText: "tamarisk-terms.txt" })
     .getByText("completed", { exact: true })).toBeVisible({ timeout: 180_000 });
   await page.getByRole("button", { name: "AI Assistant" }).click();

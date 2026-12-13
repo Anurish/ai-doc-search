@@ -2,17 +2,20 @@ import { useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
 import type { DocumentItem, PolicyMetadata } from "@/lib/types";
 
-export function DocumentPolicy({ path, documents, onSaved }: {
+export function DocumentPolicy({ path, documents, onSaved, selected }: {
   path: string;
+  selected: string;
   documents: DocumentItem[];
   onSaved: (document: DocumentItem) => void;
 }) {
-  const [selected, setSelected] = useState("");
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
-  const [family, setFamily] = useState("");
   const document = documents.find((item) => item.id === selected);
   const previous = document?.policy_metadata;
+
+  const [family, setFamily] = useState(previous?.document_family_id ?? "");
+  const history = documents.filter(item => family && item.policy_metadata?.document_family_id === family)
+    .sort((a,b) => (b.policy_metadata?.valid_from ?? "").localeCompare(a.policy_metadata?.valid_from ?? ""));
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -44,19 +47,14 @@ export function DocumentPolicy({ path, documents, onSaved }: {
     }
   }
 
-  return <details className="panel compactPanel">
-    <summary>Policy versions and validity</summary>
-    <label>Policy document <select value={selected} disabled={saving} onChange={(event) => {
-      const id = event.target.value;
-      setSelected(id);
-      setFamily(documents.find((item) => item.id === id)?.policy_metadata?.document_family_id ?? "");
-      setNotice("");
-    }}>
-      <option value="">Select a document</option>
-      {documents.map((item) => <option key={item.id} value={item.id}>{item.original_filename}</option>)}
-    </select></label>
+  return <section>
+    <h3>Policy versions and validity</h3>
+    {history.length > 0 && <details><summary>Version history ({history.length})</summary>
+      {history.map(item => <p key={item.id}>{item.policy_metadata?.version} · {item.original_filename} · {item.policy_metadata?.valid_from ?? "Unknown"} – {item.policy_metadata?.valid_to ?? (item.policy_metadata?.open_ended ? "Open" : "Unknown")}</p>)}
+    </details>}
     {document && <form key={document.id} className="compactForm" onSubmit={save}>
-      <label>Document family ID <input value={family} onChange={(event) => setFamily(event.target.value)} /></label>
+      <label>Document family ID <input list="families" value={family} onChange={(event) => setFamily(event.target.value)} /></label>
+      <datalist id="families">{documents.map(item => item.policy_metadata?.document_family_id && <option key={item.id} value={item.policy_metadata.document_family_id}>{item.original_filename}</option>)}</datalist>
       <button className="secondaryButton" type="button" onClick={() => setFamily(crypto.randomUUID())}>Create family ID</button>
       <label>Version <input name="version" maxLength={80} defaultValue={previous?.version ?? ""} /></label>
       <label>Valid from (inclusive) <input type="date" name="valid_from" defaultValue={previous?.valid_from ?? ""} /></label>
@@ -78,5 +76,5 @@ export function DocumentPolicy({ path, documents, onSaved }: {
       <button className="primaryButton" disabled={saving}>Save policy metadata</button>
     </form>}
     {notice && <p role="status">{notice}</p>}
-  </details>;
+  </section>;
 }
