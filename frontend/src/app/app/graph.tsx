@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { DocumentItem } from "@/lib/types";
+import { ScopePicker } from "./chat";
 import { api } from "@/lib/api";
 
 type Edge = {
@@ -7,7 +8,25 @@ type Edge = {
   source: {document_id: string; document_name: string; page: number | null; section: string | null; source_id: string};
 };
 
-export default function Graph({path, documents}: {path: string; documents: DocumentItem[]}) {
+type Props = {
+  path: string; documents: DocumentItem[]; selected: string[];
+  onChange: (ids: string[]) => void; disabled: boolean;
+};
+
+export default function Graph({path, documents, selected, onChange, disabled}: Props) {
+  const scoped = documents.filter(doc => selected.includes(doc.id));
+  return <section className="library">
+    <header className="bar"><div><h2>Knowledge Graph</h2>Explore up to 24 verified relationships.</div>
+      <ScopePicker documents={documents} selected={selected} onChange={onChange} disabled={disabled}/>
+    </header>
+    {disabled ? <p role="status">Loading selection…</p>
+      : scoped.length !== selected.length ? <p>Remove unavailable documents before exploring relationships.</p>
+      : !scoped.length ? <p>{documents.length ? "Select documents to explore connections." : "Upload documents and wait for processing to explore connections."}</p>
+      : <Relationships key={scoped.map(d => d.id).join(",")} path={path} documents={scoped}/>}
+  </section>;
+}
+
+function Relationships({path, documents}: Pick<Props, "path" | "documents">) {
   const [edges,setEdges] = useState<Edge[]>([]);
   const [node,setNode] = useState("");
   const [kind,setKind] = useState("");
@@ -43,9 +62,7 @@ export default function Graph({path, documents}: {path: string; documents: Docum
     } finally { setBusy(false); }
   }
 
-  return <section className="library">
-    <header className="bar"><div><h2>Knowledge Graph</h2>Explore up to 24 verified relationships across {ids.length} ready files.</div></header>
-    {!ids.length ? <p>Upload documents and wait for processing to explore connections.</p> : <>
+  return <>
       <form className="sheet bar filters" onSubmit={search}>
         <input name="query" type="search" aria-label="Search relationships" maxLength={1000} placeholder="Search by topic"/>
         <select name="document" aria-label="Document anchor">
@@ -85,6 +102,5 @@ export default function Graph({path, documents}: {path: string; documents: Docum
           </aside>}
         </div>
       </div>}
-    </>}
-  </section>;
+  </>;
 }

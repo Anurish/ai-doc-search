@@ -137,3 +137,25 @@
   .studio .map .edge button {min-width:0}
   .studio .find,.studio .filters .find input[type=search] {width:100%}
 }
+.studio .scopeOptions {
+  width:min(360px,calc(100vw - 48px)); max-height:min(55dvh,460px);
+  padding:12px; border-color:var(--line); color:var(--ink);
+}
+.scopeOptions input[type=search] {
+  width:100%; padding:10px 12px; border:1px solid #ced7e7; border-radius:8px;
+  font-size:14px; color:var(--ink); background:white;
+}
+.scopeActions {display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:4px 0}
+.scopeActions label {flex:1;font-weight:600}
+.scopeActions button {background:none;border:0;font-size:13px;color:var(--teal-dark);padding:8px;font-weight:600}
+.scopeRows {overflow-y:auto;max-height:min(32dvh,285px);overscroll-behavior:contain}
+.scopeRows label {border-radius:6px;min-height:42px}
+.scopeRows label:has(:checked) {background:#eef1ff;color:#283878}
+.scopeRows label:hover {background:#e6ebff}
+.scopeOptions input[type=checkbox] {flex:none}
+.studio .scopeValue,.studio .scopeLabel {color:#283878}
+@media(max-width:760px) {
+  .studio .scopePicker {width:100%}
+  .studio .scopeOptions {width:100%}
+  .studio .scopeOptions input[type=search] {font-size:16px}
+}

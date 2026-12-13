@@ -33,7 +33,7 @@ export async function openConversation(page: Page) {
 export async function selectDocuments(page: Page, names: string[]) {
   const picker = page.locator(".scopePicker");
   await picker.locator("summary").click();
-  const options = picker.getByRole("checkbox");
+  const options = picker.locator(".scopeRows").getByRole("checkbox");
   const ids: string[] = [];
   for (const option of await options.all()) {
     const label = (await option.locator("..").innerText()).trim();

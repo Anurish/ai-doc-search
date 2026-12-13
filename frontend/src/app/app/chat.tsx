@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { ChatMessage, DocumentItem, ExecutionTrace } from "@/lib/types";
 
@@ -11,50 +11,77 @@ type ScopePickerProps = {
 
 export function ScopePicker({ documents, selected, onChange, disabled }: ScopePickerProps) {
   const detailsRef = useRef<HTMLDetailsElement>(null);
-  const unavailable = selected.filter((id) => !documents.some((doc) => doc.id === id));
-  let label = "No documents selected";
-  if (selected.length === 1) {
-    label = documents.find((doc) => doc.id === selected[0])?.original_filename ?? "Unavailable document";
-  } else if (selected.length > 1) {
-    label = `${selected.length} selected documents`;
-  }
+  const [query, setQuery] = useState("");
+  const ids = new Set(selected);
+  const ready = new Set(documents.map(doc => doc.id));
+  const unavailable = selected.filter(id => !ready.has(id));
+  const count = ids.size - unavailable.length;
+  const all = count > 0 && count === documents.length;
+  const matches = documents.filter(doc =>
+    doc.original_filename.toLowerCase().includes(query.trim().toLowerCase()));
+  const label = unavailable.length ? count + " selected · " + unavailable.length + " unavailable"
+    : all ? "All workspace documents (" + count + ")"
+    : count ? count + " of " + documents.length + " selected" : "No documents selected";
+
+  useEffect(() => {
+    // Native label activation can blur the summary before it clicks the input.
+    // Only a pointer outside the picker or a real focus transfer should dismiss it.
+    function outside(event: PointerEvent) {
+      const panel = detailsRef.current;
+      if (panel?.open && event.target instanceof Node && !panel.contains(event.target)) panel.open = false;
+    }
+    document.addEventListener("pointerdown", outside, true);
+    return () => document.removeEventListener("pointerdown", outside, true);
+  }, []);
 
   return (
     <details className="scopePicker" ref={detailsRef}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+      onBlur={event => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
       }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && detailsRef.current) {
-          detailsRef.current.open = false;
-          detailsRef.current.querySelector("summary")?.focus();
+      onKeyDown={event => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector("summary")?.focus();
         }
       }}>
-      <summary aria-label={`Search in ${label}`} title={label}>
+      <summary aria-label={"Search in " + label} title={label}>
         <span className="scopeLabel">Search in</span>
         <span className="scopeValue">{label}</span>
       </summary>
       <fieldset disabled={disabled} className="scopeOptions">
         <legend>Documents to search</legend>
-        <button type="button" className="allSources" onClick={() => onChange([])}>
-          No documents selected {selected.length === 0 && <span aria-hidden="true">✓</span>}
-        </button>
-        {documents.map((doc) => (
-          <label key={doc.id}>
-            <input type="checkbox" value={doc.id} checked={selected.includes(doc.id)}
-              onChange={(event) => onChange(event.target.checked
-                ? [...selected, doc.id]
-                : selected.filter((id) => id !== doc.id))} />
-            <span>{doc.original_filename}</span>
+        <input type="search" aria-label="Filter documents" placeholder="Find a document…"
+          value={query} onChange={event => setQuery(event.target.value)}/>
+        <div className="scopeActions">
+          <label>
+            <input type="checkbox" checked={all} disabled={!documents.length}
+              ref={input => { if (input) input.indeterminate = count > 0 && !all; }}
+              onChange={event => onChange(event.target.checked ? documents.map(doc => doc.id) : [])}/>
+            Select All
           </label>
-        ))}
-        {unavailable.map((id) => (
-          <label key={id}>
-            <input type="checkbox" checked onChange={() => onChange(selected.filter((item) => item !== id))} />
-            <span>Unavailable document</span>
-          </label>
-        ))}
-        {documents.length === 0 && <p>This workspace has no documents.</p>}
+          <button type="button" onClick={() => onChange([])}>Clear All</button>
+        </div>
+        <p role="status">{count} of {documents.length} ready documents selected</p>
+        <div className="scopeRows">
+          {matches.map(doc => (
+            <label key={doc.id}>
+              <input type="checkbox" value={doc.id} checked={ids.has(doc.id)}
+                onChange={event => onChange(event.target.checked
+                  ? [...selected, doc.id] : selected.filter(id => id !== doc.id))}/>
+              <span>{doc.original_filename}</span>
+            </label>
+          ))}
+          {unavailable.map(id => (
+            <label key={id}>
+              <input type="checkbox" checked onChange={() => onChange(selected.filter(item => item !== id))}/>
+              <span>Unavailable document</span>
+            </label>
+          ))}
+          {!documents.length ? <p>No ready documents in this workspace.</p>
+            : !matches.length && <p>No matching documents.</p>}
+        </div>
       </fieldset>
     </details>
   );

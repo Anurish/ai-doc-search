@@ -428,7 +428,7 @@ export default function WorkspacePage() {
     }
   }
 
-  async function createConversation(preserve = false) {
+  async function createConversation() {
     if (!userId || !organizationId || !workspaceId) return;
     setBusy(true);
     setError("");
@@ -440,7 +440,7 @@ export default function WorkspacePage() {
       setConversations((items) => [conversation, ...items]);
       setResearchMode("auto");
       chooseConversation(conversation.id);
-      if (preserve) setScopeOverride(searchScope);
+      setScopeOverride(searchScope);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to create conversation");
     } finally {
@@ -741,10 +741,16 @@ export default function WorkspacePage() {
 
 
   const activeWorkspace = workspaces.find((item) => item.id === workspaceId);
-  const inheritedScope = messages.findLast((message) => message.role === "assistant")?.document_ids ?? [];
-  const searchScope = scopeOverride ?? inheritedScope;
+  const inheritedScope = messages.findLast((message) => message.role === "assistant")?.document_ids;
+  const searchScope = scopeOverride ?? inheritedScope ?? [];
   const indexedDocuments = documents.filter((document) => document.status === "completed");
-  const composerDisabled = !conversationId || loadingWorkspace || loadingMessages || sending || busy;
+  const scopeDisabled = loadingWorkspace || loadingMessages || sending || busy;
+  const composerDisabled = !conversationId || scopeDisabled;
+  const graphScope = scopeOverride ?? inheritedScope ?? indexedDocuments.map(doc => doc.id);
+  function changeScope(ids: string[]) {
+    setScopeOverride(ids);
+    setCloudConsent(false);
+  }
 
   const path = "/organizations/" + organizationId + "/workspaces/" + workspaceId;
   const ready = loadedWorkspaceKey === workspaceKey && !!activeWorkspace;
@@ -815,13 +821,13 @@ export default function WorkspacePage() {
               </section>
 
           </div> : !ready ? <button className="quiet" onClick={() => window.location.reload()}>Retry loading workspace</button> :
-          tab === "graph" ? <Graph key={workspaceKey} path={path} documents={indexedDocuments}/> :
+          tab === "graph" ? <Graph key={workspaceKey} path={path} documents={indexedDocuments} selected={graphScope} onChange={changeScope} disabled={scopeDisabled}/> :
           tab === "documents" ? <Library key={workspaceKey} path={path} busy={busy} setBusy={setBusy}
             documents={documents} save={save} download={downloadDocument} remove={deleteDocument}
             indexing={indexingId} reindex={researchStatus?.semantic_configured ? reindexDocument : undefined}
             selected={searchScope.filter(id => indexedDocuments.some(d => d.id === id))}
-            select={ids => {setScopeOverride(ids); setCloudConsent(false);}}
-            ask={() => {setTab("chat"); if (!conversationId) void createConversation(true);}}/> : (
+            select={changeScope}
+            ask={() => {setTab("chat"); if (!conversationId) void createConversation();}}/> : (
           <div className="chatLayout">
             <aside className="conversationRail">
               <div className="panelHeader"><h2>Conversations</h2></div>
@@ -851,7 +857,7 @@ export default function WorkspacePage() {
             <section className="chatPanel">
               <header className="chatToolbar">
                 <h2>AI Assistant</h2>
-                <ScopePicker documents={indexedDocuments} selected={searchScope} onChange={(scope) => { setScopeOverride(scope); setCloudConsent(false); }} disabled={composerDisabled} />
+                <ScopePicker documents={indexedDocuments} selected={searchScope} onChange={changeScope} disabled={scopeDisabled} />
               </header>
               <details className="researchOptions">
                 <summary>Research options · {researchMode === "auto" ? "Automatic" : researchMode === "basic" ? "Local Search" : researchMode === "semantic" ? "Semantic" : providerName(primaryProvider)} {effectiveOn}</summary>
