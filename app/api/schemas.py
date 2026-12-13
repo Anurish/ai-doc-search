@@ -190,6 +190,7 @@ ResearchDataCategory = Literal["question", "document_evidence", "earlier_questio
 
 
 class ChatRequest(BaseModel):
+    utc_offset_minutes: int = Field(default=0, ge=-720, le=840)
     request_id: UUID | None = None
     mode: Literal["auto", "basic", "semantic", "agent"] = "auto"
     allow_cloud: bool = False

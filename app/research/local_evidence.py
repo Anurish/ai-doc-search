@@ -1,5 +1,7 @@
 import re
 from dataclasses import dataclass
+from calendar import month_name, month_abbr
+from datetime import date
 from math import sqrt
 from typing import Protocol
 
@@ -23,6 +25,7 @@ class LocalEvidence:
     sources: list[Source]
     sufficient: bool
     embedding_used: bool
+    conflict: bool = False
 
 
 _STOP = {
@@ -34,11 +37,12 @@ _STOP = {
     "employees", "person", "people", "individual", "duty", "duties", "perform", "performs",
     # Broad neighboring-section terms should not make an adjacent rule appear
     # to answer a query that asks about a specific expense or policy topic.
-    "business", "busines", "travel",
+    "business", "busines", "travel", "currently", "current", "applicable", "today", "policy",
+    "version", "date", "eligible", "applies", "governed", "applied", "effective", "receive", "did", "many", "year",
 }
 _TOKEN = re.compile(r"[a-z0-9]+(?:['’-][a-z0-9]+)?", re.IGNORECASE)
 _SENTENCE = re.compile(r"(?<=[.!?;])\s+|\n+")
-_HEADING = re.compile(r"^\d+(?:\.\d+)*[.)]?\s+.{2,120}$")
+_HEADING = re.compile(r"^\d+(?:\.\d+)*[.)]?\s+[A-Z].{1,119}$")
 
 
 def _tokens(text: str) -> set[str]:
@@ -67,7 +71,30 @@ def _cosine(left: list[float], right: list[float]) -> float:
 def _candidate_sentences(source: Source) -> list[tuple[str | None, str]]:
     heading = source.section
     candidates: list[tuple[str | None, str]] = []
-    for line in source.text.splitlines():
+    lines = source.text.splitlines()
+    # Join soft PDF line wraps before splitting sentences. Preserve numbered boundaries.
+    paragraphs: list[str] = []
+    if source.policy_metadata and source.page:
+        # A repeated publication header is not part of a numbered rule.
+        start = next((i for i, line in enumerate(lines) if _HEADING.fullmatch(line.strip())
+                      and not line.endswith((".", "!", "?"))), 0)
+        if start and not any(line.endswith((".", "!", "?")) for line in lines[:start]):
+            lines = lines[start:]
+    for raw in lines:
+        line = raw.strip()
+        if source.page and re.search(r"\bPage\s+\d+\s+of\s+\d+$", line, re.I):
+            continue
+        if source.policy_metadata and line.partition(":")[0].lower() in {
+            "version", "valid from", "valid to", "published on", "effective date",
+        }:
+            continue
+        if (source.page and paragraphs and line and not _HEADING.fullmatch(line)
+                and not _HEADING.fullmatch(paragraphs[-1]) and not paragraphs[-1].endswith((".", "?", "!", ":"))
+                and (line[0].islower() or line[0].isdigit() or paragraphs[-1].endswith((" before", " after", " on", " by")))):
+            paragraphs[-1] += " " + line
+        else:
+            paragraphs.append(line)
+    for line in paragraphs:
         line = " ".join(line.split()).strip()
         if not line:
             continue
@@ -105,6 +132,7 @@ async def select_local_evidence(
     embedder: QueryEmbeddingProvider | None,
     *,
     max_findings: int = 5,
+    comparison: bool = False,
 ) -> LocalEvidence:
     candidates = [
         (source, heading, sentence)
@@ -115,6 +143,10 @@ async def select_local_evidence(
         return LocalEvidence([], [], False, False)
 
     query_terms = _tokens(question)
+    if any(source.policy_metadata for source in sources):
+        calendar = {m.lower() for m in (*month_name, *month_abbr)}
+        if query_terms & calendar or any(len(t) == 10 and t.count("-") == 2 for t in query_terms):
+            query_terms = {t for t in query_terms if t not in calendar and not t[0].isdigit()}
     focal_terms = {term for term in query_terms if len(term) >= 6}
     question_vector = None
     vectors: list[list[float]] = []
@@ -156,6 +188,12 @@ async def select_local_evidence(
         ranked.append((score, max(semantic, contextual_semantic), lexical, source, heading, sentence, overlap, window, index))
     ranked.sort(key=lambda row: (row[0], row[2], row[1]), reverse=True)
 
+    # For one dated policy, distinguish a matching section title from an
+    # incidental word in a neighboring procedure. Keep independent anchors.
+    sections = {heading for _, heading, _ in candidates if heading}
+    anchors = {h: _tokens(h) & query_terms for h in sections}
+    matched = set().union(*anchors.values())
+    focused = bool(matched and len({s.document_id for s in sources}) == 1 and sources[0].policy_metadata)
     selected = []
     covered_terms: set[str] = set()
     seen = set()
@@ -164,6 +202,8 @@ async def select_local_evidence(
         score, semantic, lexical, source, heading, sentence, overlap, window, sentence_index = row
         identity = (source.source_id, sentence)
         if identity in seen:
+            continue
+        if focused and not anchors.get(heading) and not (overlap & (focal_terms - matched)):
             continue
         if not overlap:
             continue
@@ -208,16 +248,13 @@ async def select_local_evidence(
         extends_selected_rule = bool(rendered_sentence_indices.intersection(window)) and any(
             query_terms & _tokens(candidates[index][2]) for index in new_indices
         )
-        if selected and not (excerpt_coverage - covered_terms) and not extends_selected_rule and score < selected[0][0] * 0.88:
+        if selected and not comparison and not (excerpt_coverage - covered_terms) and not extends_selected_rule and score < selected[0][0] * 0.88:
             continue
-        prefix = f"{heading}: " if heading and heading.lower() not in sentence.lower() else ""
-        new_text = (text for index, text in sorted(chosen_sentences) if index in new_indices)
-        excerpt = (prefix + " ".join(dict.fromkeys(new_text))).strip()
-        selected.append((score, semantic, source, excerpt, excerpt_coverage))
+        selected.append((score, semantic, source))
         covered_terms.update(excerpt_coverage)
         rendered_sentence_indices.update(index for index, _ in chosen_sentences)
         seen.add(identity)
-        if len(selected) >= max_findings:
+        if len(selected) >= (max_findings * 3 if comparison else max_findings):
             break
 
     if not selected:
@@ -240,17 +277,56 @@ async def select_local_evidence(
         # Do not present adjacent evidence from a neighboring topic as a fallback answer.
         selected = []
 
-    findings = [Finding(str(source.source_id), excerpt, score) for score, _, source, excerpt, _ in selected]
+    # Reassemble windows in reading order and render each heading once.
+    findings = []
+    signatures: dict[tuple[str, ...], tuple[object, str]] = {}
+    conflict = False
+    for index in sorted(rendered_sentence_indices):
+        source, _, sentence = candidates[index]
+        tokens = [t.lower() for t in _TOKEN.findall(sentence)]
+        signature = tuple("#" if t.isdecimal() else t for t in tokens)
+        if "#" in signature and len(signature) >= 5:
+            previous = signatures.setdefault(signature, (source.document_id, sentence))
+            if previous[0] != source.document_id and previous[1] != sentence:
+                conflict = True
+    families: dict[object, set[object]] = {}
+    for item in sources:
+        if item.policy_metadata and item.policy_metadata.document_family_id:
+            families.setdefault(item.policy_metadata.document_family_id, set()).add(item.document_id)
+    if not comparison and any(len(ids) > 1 for ids in families.values()):
+        sufficient = False
+        # Shared boilerplate across revisions cannot substantiate a missing
+        # qualifier. Do not present a different benefit as the requested one.
+        vocabulary = set().union(*(_tokens(s.text) for s in sources))
+        missing = focal_terms - vocabulary
+        if missing and not (comparison or conflict):
+            selected = []
+    if conflict and not comparison:
+        sufficient = False
     used_ids = set()
     selected_sources = []
-    for _, _, source, _, _ in selected:
+    for score, _, source in selected:
         if source.source_id not in used_ids:
             selected_sources.append(source)
             used_ids.add(source.source_id)
-    return LocalEvidence(findings, selected_sources, sufficient, embedding_used)
+            grouped: dict[str | None, list[str]] = {}
+            for i in sorted(rendered_sentence_indices):
+                item, heading, sentence = candidates[i]
+                if item.source_id == source.source_id:
+                    grouped.setdefault(heading, []).append(sentence)
+            for heading, sentences in grouped.items():
+                text = " ".join(dict.fromkeys(sentences))
+                prefix = f"{heading}: " if heading and heading.lower() not in text.lower() else ""
+                findings.append(Finding(str(source.source_id), prefix + text, score))
+    if comparison:
+        selected_sources.sort(key=lambda s: (
+            s.policy_metadata.valid_from if s.policy_metadata and s.policy_metadata.valid_from else date.max,
+            s.page or 0, s.position,
+        ))
+    return LocalEvidence(findings, selected_sources, sufficient, embedding_used, conflict and not comparison)
 
 
-def render_local_findings(evidence: LocalEvidence) -> str:
+def render_local_findings(evidence: LocalEvidence, *, effective_on: date | None = None) -> str:
     if not evidence.findings:
         return "The selected documents did not establish this answer."
     excerpts_by_source: dict[str, list[str]] = {}
@@ -261,5 +337,18 @@ def render_local_findings(evidence: LocalEvidence) -> str:
     for citation, source in enumerate(evidence.sources, 1):
         location = f" — Page {source.page}" if source.page is not None else ""
         excerpts = " ".join(excerpts_by_source[str(source.source_id)])
-        lines.append(f"- {excerpts} [{citation}]{location}")
+        metadata = source.policy_metadata
+        label = ""
+        if metadata and metadata.version:
+            label = f"Version {metadata.version}"
+            if metadata.valid_from:
+                label += f" · from {metadata.valid_from}"
+            if metadata.valid_to:
+                label += f" · before {metadata.valid_to}"
+            label = f"**{label}** — "
+        lines.append(f"- {label}{excerpts} [{citation}]{location}")
+    if effective_on:
+        lines.insert(0, f"Effective on {effective_on}")
+    if evidence.conflict:
+        lines.insert(0, "Conflicting values in the selected sources. No single value is established.")
     return "\n\n".join(lines)

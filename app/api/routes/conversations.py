@@ -37,6 +37,7 @@ from app.research.local_evidence import render_local_findings, select_local_evid
 from app.research.provider_policy import PrivateProviderPayload, protect_provider_payload
 from app.research.providers import configured_providers, provider_model
 from app.research.tools import build_tools
+from app.research.temporal import apply_scope
 
 logger = logging.getLogger("uvicorn.error.documind.research")
 router = APIRouter(tags=["conversations"])
@@ -225,6 +226,7 @@ async def prepare_research(
 ) -> ResearchApprovalResponse:
     if request.mode != "agent" or request.request_id is None or request.approval_id is not None:
         raise HTTPException(422, "A research request ID is required to prepare approval")
+    apply_scope(request)
     provider, document_ids, categories, digest = submission(request)
     verify_cloud_question(request.question)
     if provider not in configured_providers(get_settings()):
@@ -257,6 +259,7 @@ async def plan_automatic_research(
     http_request: Request, user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> AutomaticResearchPlan:
+    temporal = apply_scope(request)
     if request.mode != "auto" or request.request_id is None or request.approval_id is not None:
         raise HTTPException(422, "An automatic research plan requires a fresh request ID")
     await require_workspace_access(organization_id, workspace_id, user, session)
@@ -267,15 +270,15 @@ async def plan_automatic_research(
         raise HTTPException(403, "Selected document scope changed")
     retrieved = await search_documents(
         organization_id, workspace_id,
-        Search(document_ids=scope.document_ids, query=request.question[:1000], strategy="hybrid", limit=5,
+        Search(document_ids=scope.document_ids, query=request.question[:1000], strategy="hybrid", limit=request.limit,
                as_of=request.effective_on),
         user, session,
     ) if scope.document_ids else []
     from app.indexing.hybrid import BGE
     local = await select_local_evidence(
-        request.question, retrieved, LocalEmbeddingProvider(model_name=BGE),
+        request.question, retrieved, LocalEmbeddingProvider(model_name=BGE), comparison=temporal.comparison,
     )
-    overlap = request.effective_on is not None and overlapping_policy_sources(retrieved)
+    overlap = temporal.day is not None and overlapping_policy_sources(retrieved)
     sufficient = local.sufficient and not overlap
     logger.info("%s", json.dumps({
         "correlation_id": http_request.state.correlation_id,
@@ -374,6 +377,7 @@ async def chat(
 ) -> Message:
     await require_workspace_access(organization_id, workspace_id, user, session)
     conversation = await require_conversation(organization_id, workspace_id, conversation_id, user, session)
+    temporal = apply_scope(request)
     question = request.question.strip()
     if not question:
         raise HTTPException(status_code=422, detail="Enter a question")
@@ -572,10 +576,10 @@ async def chat(
                 fallback_sources = [Source.model_validate(item) for item in evidence.values()]
             from app.indexing.hybrid import BGE
             local_evidence = await select_local_evidence(
-                question, fallback_sources, LocalEmbeddingProvider(model_name=BGE),
+                question, fallback_sources, LocalEmbeddingProvider(model_name=BGE), comparison=temporal.comparison,
             )
             sources = local_evidence.sources
-            paragraphs = [render_local_findings(local_evidence)] if local_evidence.findings else []
+            paragraphs = [render_local_findings(local_evidence, effective_on=temporal.day)] if local_evidence.findings else []
             if local_evidence.findings:
                 notice += " Relevant local evidence is shown; it has not been synthesized." if notice else (
                     "Agentic research did not complete. Relevant local evidence is shown without synthesis."
@@ -634,10 +638,10 @@ async def chat(
             ) if scope.document_ids else []
         from app.indexing.hybrid import BGE
         local_evidence = await select_local_evidence(
-            question, retrieved_sources, LocalEmbeddingProvider(model_name=BGE),
+            question, retrieved_sources, LocalEmbeddingProvider(model_name=BGE), comparison=temporal.comparison,
         )
         sources = local_evidence.sources
-        content = render_local_findings(local_evidence)
+        content = render_local_findings(local_evidence, effective_on=temporal.day)
         if request.automatic_fallback == "user_declined":
             notice = "Cloud research was declined. Showing only relevant local evidence."
             completion = "partial"
@@ -694,6 +698,11 @@ async def chat(
         document_ids=scope.document_ids, citations=[],
         research_outcome=completion if provider else None,
     )
+    if temporal.day and not sources and not provider:
+        notice = " ".join(filter(None, [notice, "No applicable evidence established for this date. Unknown validity is excluded."]))
+        completion = "partial"
+    if temporal.warning:
+        notice = " ".join(filter(None, [temporal.warning, notice]))
     cited_at = datetime.now(UTC)
     message = Message(
         id=uuid4(), conversation_id=conversation_id, role="assistant", content=content,
@@ -711,6 +720,9 @@ async def chat(
         await session.flush()
         consent.message_id = message.id
     events = observed["events"]
+    events.append({"label": "document_filters", "status": "applied",
+                   "effective_on": temporal.day.isoformat() if temporal.day else None,
+                   "detail": f"{len(scope.document_ids)} selected · {temporal.reason}"})
     outcome = research_result(completion)
     trace = ExecutionTrace(
         correlation_id=correlation_id, mode=mode, provider=provider, model=model_name,

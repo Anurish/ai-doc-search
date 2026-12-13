@@ -490,6 +490,7 @@ export default function WorkspacePage() {
     event.preventDefault();
     if (submissionInProgress.current || busy || loadingWorkspace || loadingMessages || !userId || !organizationId || !workspaceId || !conversationId || !question.trim()) return;
     const sentQuestion = question.trim();
+    const utc_offset_minutes = -new Date().getTimezoneOffset();
     const submittedDate = effectiveOn || undefined;
     const submittedGraphInference = extractRelationships || undefined;
     if (searchScope.some((id) => !indexedDocuments.some((doc) => doc.id === id))) {
@@ -543,7 +544,7 @@ export default function WorkspacePage() {
           limit: 5,
           document_ids: searchScope,
           semantic_memory: semanticMemory,
-          effective_on: submittedDate,
+          effective_on: submittedDate, utc_offset_minutes,
           extract_graph_relationships: submittedGraphInference,
           cloud_data_categories: ["question", "document_evidence", "earlier_questions"],
         }, correlationId);
@@ -568,7 +569,7 @@ export default function WorkspacePage() {
         limit: 5,
         document_ids: searchScope,
         semantic_memory: allowCloud ? semanticMemory : undefined,
-        effective_on: submittedDate,
+        effective_on: submittedDate, utc_offset_minutes,
         extract_graph_relationships: allowCloud ? submittedGraphInference : undefined,
         cloud_data_categories: allowCloud ? ["question", "document_evidence", "earlier_questions"] : undefined,
         planned_source_ids: plannedSourceIds,
