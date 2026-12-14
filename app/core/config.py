@@ -61,6 +61,8 @@ class Settings(BaseSettings):
     groq_model: str = "openai/gpt-oss-20b"
     gemini_model: str = "gemini-3.1-flash-lite"
     openai_model: str = "gpt-5.4-mini"
+    research_allow_paid: bool = False
+    research_paid_providers: str = "openai"
     research_routing_profiles: dict[str, Profile] = Field(default_factory=dict)
     research_json_providers: str = ""
     research_synthetic_traces: bool = False

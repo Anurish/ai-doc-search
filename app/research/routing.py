@@ -4,6 +4,10 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from math import isfinite
 from time import monotonic
+from hashlib import sha256
+from math import ceil
+
+from app.core.sessions import get_session_store, session_operation
 from typing import Literal
 
 from pydantic import BaseModel
@@ -75,10 +79,56 @@ def observe(provider: str, model: str, status: str, elapsed_ms: float, retry_aft
         health.until = max(health.until, now + delay)
 
 
-def recommend(settings: Settings, request: RouteRequest) -> Recommendation:
+def paid_providers(settings: Settings) -> set[str]:
+    return {p.strip().lower() for p in getattr(settings, "research_paid_providers", "").split(",") if p.strip()}
+
+
+def permitted(settings: Settings, provider: str) -> bool:
+    return provider not in paid_providers(settings) or settings.research_allow_paid
+
+
+def health_key(settings: Settings, provider: str, *, credential=False):
+    secret = getattr(settings, provider + "_api_key")
+    if not secret:
+        return None
+    fingerprint = sha256(secret.get_secret_value().encode()).hexdigest()
+    target = "credential" if credential else getattr(settings, provider + "_model")
+    return f"documind:provider:{provider}:{fingerprint}:{target}"
+
+
+async def unavailable(settings: Settings, providers: list[str], *, credentials_only=False) -> set[str]:
+    keys = {key: provider for provider in providers
+            for credential in ([True] if credentials_only else [True, False])
+            if (key := health_key(settings, provider, credential=credential))}
+    if not keys:
+        return set()
+    values = await session_operation(get_session_store().mget, list(keys))
+    return {provider for provider, value in zip(keys.values(), values, strict=True) if value}
+
+
+async def record_attempt(settings: Settings, provider: str, status: str, elapsed_ms: float, retry_after=None):
+    model = getattr(settings, provider + "_model")
+    observe(provider, model, status, elapsed_ms, retry_after)
+    if status not in COOLDOWNS:
+        return
+    invalid = status == "provider_authentication_failed"
+    key = health_key(settings, provider, credential=invalid)
+    if key:
+        delay = max(1, ceil(_health[provider, model].until - monotonic()))
+        await session_operation(get_session_store().set, key, status, ex=None if invalid else delay)
+
+
+async def choose_provider(settings: Settings, request: RouteRequest) -> Recommendation:
+    blocked = await unavailable(settings, configured_providers(settings))
+    return recommend(settings, request, blocked=blocked)
+
+
+def recommend(settings: Settings, request: RouteRequest, *, blocked=()) -> Recommendation:
     ranked = []
     now = monotonic()
     for provider in configured_providers(settings):
+        if provider in blocked or not permitted(settings, provider):
+            continue
         model = getattr(settings, provider + "_model")
         health = _health.get((provider, model), Health())
         if health.until > now:
@@ -89,9 +139,9 @@ def recommend(settings: Settings, request: RouteRequest) -> Recommendation:
         latency = health.latency if health.latency and now - health.measured < 900 else profile.latency_ms
         balance = profile.cost + latency / 1000 - profile.capability * (3 if request.synthesis or request.graph else 1)
         primary = {"cost": profile.cost, "latency": latency, "balanced": balance}[request.preference]
-        ranked.append((primary, balance, provider))
+        ranked.append((provider in paid_providers(settings), primary, balance, provider))
     if not ranked:
         return Recommendation(provider=None, reason="No eligible cloud model is currently available.")
     reason = {"cost": "Lower configured cost", "latency": "Lower estimated latency",
               "balanced": "Balanced capability, cost and latency"}[request.preference]
-    return Recommendation(provider=min(ranked)[2], reason=reason)
+    return Recommendation(provider=min(ranked)[-1], reason=reason)

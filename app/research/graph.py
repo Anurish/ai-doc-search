@@ -97,7 +97,10 @@ restrict the next search using its document_id from list_documents. Use search t
 chunks before reading their neighbors. The section tool takes a chunk source_id from a search
 result. Preserve conditions that affect the applicability of a finding.
 Use graph_search when cross-document dependencies, exceptions, amendments, or references
-need discovery. Use the narrower relationship tools for exact named entities. Cite each material
+need discovery. Retrieve the operative pages of referenced procedures, including incoming
+exceptions and both sides of any conflict. Relationship labels alone do not establish
+approvals, order, limits or precedence. Check every requested objective against the
+retrieved clauses. Search for missing steps before finalizing. Use the narrower relationship tools for exact named entities. Cite each material
 path premise from its actual source. Inferred relationships are tentative and cannot establish
 applicability. Ordinary search is enough for self-contained rules.
 When applicability depends on a date, use temporal_search with that date. For version
@@ -157,7 +160,9 @@ an inclusive boundary even if a separately attached quote preserves the correct 
 Determine coverage from the accepted claims alone. Set answer_covers_objectives to false if
 the answer omits a requested conclusion or a material prerequisite, cutoff, approval, exception,
 or condition found in the excerpts. Naming a role or procedure does not cover an omitted duty.
-Approve recommendations and inferences only when their reasoning follows from the premises and
+For multi-part questions check each requested objective. A relationship name cannot establish a
+workflow. Require directly supported steps, order, exceptions and conflicting values when requested.
+Require exclusive date boundaries to remain explicit. Approve recommendations and inferences only when their reasoning follows from the premises and
 their uncertainties are clear. Hypothetical premises must stay conditional. Approve a limitation
 only if it identifies a genuine unresolved objective without asserting unsupported facts or
 implying absence outside the supplied evidence. Preserve supported claims independently.
@@ -284,7 +289,7 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                 status = provider_failure(exc)
                 if provider_observer:
                     headers = getattr(getattr(exc, "response", None), "headers", None) or {}
-                    provider_observer(status, (monotonic() - call_started) * 1000, headers.get("retry-after"))
+                    await provider_observer(status, (monotonic() - call_started) * 1000, headers.get("retry-after"))
                 diagnostic = provider_diagnostic(exc)
                 profile = {
                     "message_count": len(messages),
@@ -312,7 +317,7 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                 await asyncio.sleep(backoff)
             else:
                 if provider_observer:
-                    provider_observer("received", (monotonic() - call_started) * 1000)
+                    await provider_observer("received", (monotonic() - call_started) * 1000)
                 usage = (response.usage_metadata or {}).get("total_tokens")
                 returned_model = provider_returned_model(response)
                 if returned_model and returned_model not in observed["model_identifiers"]:
@@ -553,6 +558,9 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
             if isinstance(result, list) and result and "source_id" in result[0]:
                 retained = []
                 used = sum(len(str(message.content).encode("utf-8")) for message in messages)
+                capacity = settings.research_context_chars
+                if name in {"graph_search", "get_related_documents", "get_entity_relationships"}:
+                    capacity = min(capacity * 2, max(capacity, (settings.research_token_budget - counters["tokens"]) // 2))
                 for source in result:
                     try:
                         protect_provider_payload(settings, [json.dumps(source, ensure_ascii=False)])
@@ -565,10 +573,10 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                     size = len(json.dumps(source, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
                     if source_id in evidence:
                         duplicate_count += 1
-                        if source.get("relationships") and used + size <= settings.research_context_chars:
+                        if source.get("relationships") and used + size <= capacity:
                             retained.append(source)
                             used += size
-                    elif used + size > settings.research_context_chars:
+                    elif used + size > capacity:
                         filtered_count += 1
                     else:
                         retained.append(source)

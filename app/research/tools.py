@@ -206,10 +206,18 @@ def build_tools(organization, workspace, user, session, document_ids, *, allow_i
                 "left": edge.left, "right": edge.right, "kind": edge.kind,
                 "verified": edge.verified, "evidence": edge.excerpt,
                 "path_sources": [str(step.source.source_id) for step in path],
+                "traversal": ["reverse" if step.reverse else "forward" for step in path],
                 "path_steps": [f"{step.left} · {step.kind} · {step.right}" for step in path],
             })
+        # Keep the full sources for citation verification. Prioritize connected
+        # documents over incidental hybrid seeds when the context is bounded.
+        connected = {step.source.document_id for path in result.paths for step in path}
+        ordered = sorted(result.sources, key=lambda item: (
+            item.document_id not in connected and item.strategy is not None,
+            item.source_id not in relationships, item.document_name, item.position,
+        ))
         return [{**item.model_dump(mode="json", exclude={"policy_metadata": {"supersedes_id"}}),
-                 "relationships": relationships.get(item.source_id, [])[:6]} for item in result.sources]
+                 "relationships": relationships.get(item.source_id, [])[:6]} for item in ordered]
 
     async def entity_relationships(entity, as_of=None):
         return await graph_evidence(entity=entity, as_of=as_of, depth=1)
@@ -258,7 +266,7 @@ def build_tools(organization, workspace, user, session, document_ids, *, allow_i
         ),
         StructuredTool.from_function(
             coroutine=graph_evidence, name="graph_search", args_schema=GraphToolArguments,
-            description="Discover explicitly connected evidence through up to three graph hops. "
+            description="Follow dependencies, exceptions and conflicts up to three hops and read linked pages. "
             "Use a natural query for hybrid discovery, or an exact entity such as 'form: Travel Request'.",
         ),
         StructuredTool.from_function(

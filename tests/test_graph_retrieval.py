@@ -87,6 +87,11 @@ def test_retrieves_three_hops_and_enforces_selection_and_dates():
         assert {item["document_id"] for item in response["sources"]} == set(chain[:3])
         assert all(step["verified"] and step["excerpt"] in step["source"]["text"]
                    for route in response["paths"] for step in route)
+        natural = post(f"{path}/search/graph", json={
+            "document_ids": chain, "query": "What does the Skyline Permit Procedure require?", "depth": 3,
+        })
+        assert {item["document_id"] for item in natural["sources"]} == set(chain[:3])
+        assert max(map(len, natural["paths"])) == 3
         dated = post(f"{path}/search/graph", json={**body, "as_of": "2030-12-31"})
         assert max(len(route) for route in dated["paths"]) == 2
         assert {item["document_id"] for item in dated["sources"]} == set(chain[:2])

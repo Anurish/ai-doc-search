@@ -666,12 +666,23 @@ export default function WorkspacePage() {
         },
         answer,
       ]);
-      if (autoRoute && allowCloud && (answer.execution_trace?.status === "blocked" ||
+      if (allowCloud && (answer.execution_trace?.status === "blocked" ||
           ["timeout", "provider_error"].includes(answer.execution_trace?.outcome ?? ""))) {
         setQuestion(sentQuestion);
         setEffectiveOn(submittedDate ?? "");
         setExtractRelationships(!!submittedGraphInference);
-        setMemoryNotice("Cloud research was interrupted. Send again to check available providers and approve a new request.");
+        const alternative = await api.post<{provider: CloudProvider | null}>("/research/route", {
+          preference: routingPreference, synthesis: true, graph: !!submittedGraphInference,
+        }).catch(() => null);
+        if (conversationIdRef.current !== submittedConversation) return;
+        const next = alternative?.provider;
+        if (next && next !== routedProvider) {
+          if (!autoRoute) setSelectedProvider(next);
+          setMemoryNotice("Cloud research stopped. " + providerName(next) +
+            " is available. Send again to review a new approval. Nothing was sent to this provider.");
+        } else {
+          setMemoryNotice("Cloud research stopped. No alternative is currently available. Local Search remains available.");
+        }
       }
       setScopeOverride(null);
       if (answer.position === 1) {
@@ -977,6 +988,7 @@ export default function WorkspacePage() {
                     <section aria-label="Cloud approval" className="researchControls">
                       <p>Allow {providerName(approval.provider)} to receive this question, relevant earlier
                         questions from the selection, and selected excerpts for this request?</p>
+                      <p>Check your account plan before approving. Provider charges may apply. Approval covers only {providerName(approval.provider)}.</p>
                       <p>Expires at {new Date(approval.expiresAt).toLocaleTimeString()}.</p>
                       <button className="primaryButton" onClick={() => approval.decide("approve")}>Approve research</button>
                       <button className="secondaryButton" onClick={() => approval.decide("decline")}>Decline research</button>

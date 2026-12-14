@@ -34,12 +34,12 @@ from app.research.approval import (
 from app.research.checkpoints import research_checkpointer
 from app.research.graph import calculation_sources, run_research
 from app.research.memory import conversation_context, forget_semantic_memory
-from app.research.local_evidence import render_local_findings, select_local_evidence
+from app.research.local_evidence import covers_objectives, render_local_findings, select_local_evidence
 from app.research.provider_policy import PrivateProviderPayload, protect_provider_payload
 from app.research.providers import configured_providers, provider_model
-from app.research.routing import Recommendation, RouteRequest, observe, recommend
+from app.research.routing import Recommendation, RouteRequest, choose_provider, permitted, record_attempt, unavailable
 from app.research.tools import build_tools
-from app.research.temporal import apply_scope
+from app.research.temporal import apply_scope, select_versions
 
 logger = logging.getLogger("uvicorn.error.documind.research")
 router = APIRouter(tags=["conversations"])
@@ -48,12 +48,15 @@ CONVERSATION_PATH = "/organizations/{organization_id}/workspaces/{workspace_id}/
 
 @router.post("/research/route")
 async def research_route(request: RouteRequest, user: User = Depends(get_current_user)) -> Recommendation:
-    return recommend(get_settings(), request)
+    return await choose_provider(get_settings(), request)
 
 
 @router.get("/research/status")
 async def research_status() -> dict[str, bool | list[str]]:
-    providers = configured_providers(get_settings())
+    settings = get_settings()
+    providers = [name for name in configured_providers(settings) if permitted(settings, name)]
+    blocked = await unavailable(settings, providers)
+    providers = [name for name in providers if name not in blocked]
     return {
         "semantic_configured": LocalEmbeddingProvider().enabled,
         "cloud_configured": bool(providers),
@@ -236,7 +239,7 @@ async def prepare_research(
     apply_scope(request)
     provider, document_ids, categories, digest = submission(request)
     verify_cloud_question(request.question)
-    if provider not in configured_providers(get_settings()):
+    if provider not in configured_providers(get_settings()) or not permitted(get_settings(), provider):
         raise HTTPException(503, "The selected provider is unavailable")
     await limit_research_requests(user.id)
     documents = await scoped_documents(Scope(document_ids=document_ids), organization_id,
@@ -275,9 +278,10 @@ async def plan_automatic_research(
     documents = await scoped_documents(scope, organization_id, workspace_id, user, session)
     if set(documents) != set(scope.document_ids):
         raise HTTPException(403, "Selected document scope changed")
+    documents = await select_versions(session, documents, temporal, request.question)
     retrieved = await search_authorized(
         organization_id, workspace_id,
-        Search(document_ids=scope.document_ids, query=request.question[:1000], strategy="hybrid", limit=request.limit,
+        Search(document_ids=list(documents), query=request.question[:1000], strategy="hybrid", limit=request.limit,
                as_of=request.effective_on),
         user, session, documents,
     ) if scope.document_ids else []
@@ -286,7 +290,7 @@ async def plan_automatic_research(
         request.question, retrieved, LocalEmbeddingProvider(model_name=BGE, scope=(workspace_id, user.id)), comparison=temporal.comparison,
     )
     overlap = temporal.day is not None and overlapping_policy_sources(retrieved)
-    sufficient = local.sufficient and not overlap
+    sufficient = not overlap and covers_objectives(request.question, local, temporal, documents)
     logger.info("%s", json.dumps({
         "correlation_id": http_request.state.correlation_id,
         "event": "automatic_local_plan", "retrieval": "hybrid",
@@ -294,9 +298,9 @@ async def plan_automatic_research(
         "embedding_ranked": local.embedding_used, "evidence_sufficient": sufficient,
     }))
     approval = None
-    providers = configured_providers(get_settings())
+    providers = [name for name in configured_providers(get_settings()) if permitted(get_settings(), name)]
     if not sufficient and request.routing_preference and not request.cloud_providers:
-        route = recommend(get_settings(), RouteRequest(
+        route = await choose_provider(get_settings(), RouteRequest(
             preference=request.routing_preference, graph=request.extract_graph_relationships,
         ))
         if route.provider:
@@ -396,6 +400,12 @@ async def chat(
         raise HTTPException(status_code=422, detail="Enter a question")
     scope = Scope(document_ids=request.document_ids or [])
     date_filter = Search(document_ids=scope.document_ids, query=question[:1000], as_of=request.effective_on)
+    if temporal.comparison or temporal.today or temporal.day:
+        original = await scoped_documents(scope, organization_id, workspace_id, user, session)
+        if set(original) != set(scope.document_ids):
+            raise HTTPException(403, "Selected document scope changed")
+        eligible = await select_versions(session, original, temporal, question)
+        date_filter.document_ids = list(eligible)
     settings = get_settings()
     provider = None
     model_name = None
@@ -424,6 +434,11 @@ async def chat(
             raise HTTPException(status_code=403, detail="Selected document scope changed")
         if provider and provider not in configured_providers(get_settings()):
             raise HTTPException(status_code=403, detail="Cloud permission is unavailable")
+        if temporal.comparison or temporal.today or temporal.day:
+            eligible = await select_versions(session, documents, temporal, question)
+            if set(eligible) != set(date_filter.document_ids):
+                raise HTTPException(409, "Policy scope changed. Submit again.")
+            return eligible
         return documents
 
     async def planned_sources() -> list[Source]:
@@ -477,7 +492,7 @@ async def chat(
             raise HTTPException(403, "Prepare an approval for these data categories")
         verify_cloud_question(question)
         provider, document_ids, categories, submission_hash = submission(request)
-        if provider not in configured_providers(settings):
+        if provider not in configured_providers(settings) or not permitted(settings, provider):
             raise HTTPException(status_code=503, detail="The selected provider is unavailable")
         await limit_research_requests(user.id)
         await authorize()
@@ -508,6 +523,8 @@ async def chat(
             if request.approval_id is not None:
                 await session.commit()
             return message
+        if provider in await unavailable(settings, [provider]):
+            raise HTTPException(503, "This provider is unavailable. Select another provider and approve a new request.")
         await authorize()
         if request.approval_id is not None:
             # Consume before any external side effect, including across an application crash.
@@ -525,7 +542,7 @@ async def chat(
                 use_semantic=request.semantic_memory is not False,
                 on_semantic_lookup=record_semantic_lookup,
             )
-        tools = build_tools(organization_id, workspace_id, user, session, scope.document_ids,
+        tools = build_tools(organization_id, workspace_id, user, session, date_filter.document_ids,
                             allow_inference=request.extract_graph_relationships, effective_on=request.effective_on)
         prefix = f"{user.id}:{workspace_id}:{conversation_id}:{request_id}:"
         previous_checkpoint = await session.scalar(text(
@@ -545,7 +562,7 @@ async def chat(
                 json_actions=provider in settings.research_json_providers.split(","),
                 checkpointer=checkpointer, thread_id=thread_id, final_model=final_model,
                 history=history,
-                provider_observer=lambda *args: observe(provider, getattr(settings, provider + "_model"), *args),
+                provider_observer=lambda *args: record_attempt(settings, provider, *args),
                 trace_event=lambda event: trace_event({"event": "research_step", **event}),
             )
         answer = result["answer"]
@@ -670,6 +687,9 @@ async def chat(
             question, retrieved_sources, LocalEmbeddingProvider(model_name=BGE, scope=(workspace_id, user.id)), comparison=temporal.comparison,
         )
         sources = local_evidence.sources
+        if not covers_objectives(question, local_evidence, temporal, date_filter.document_ids):
+            from dataclasses import replace
+            local_evidence = replace(local_evidence, sufficient=False)
         content = render_local_findings(local_evidence, effective_on=temporal.day)
         if request.automatic_fallback == "user_declined":
             notice = "Cloud research was declined. Showing only relevant local evidence."

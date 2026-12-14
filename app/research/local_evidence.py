@@ -354,3 +354,49 @@ def render_local_findings(evidence: LocalEvidence, *, effective_on: date | None 
     if evidence.conflict:
         lines.insert(0, "Conflicting values in the selected sources. No single value is established.")
     return "\n\n".join(lines)
+
+def covers_objectives(question: str, evidence: LocalEvidence, temporal, documents) -> bool:
+    """Conservative local coverage gate. Only the model can resolve delegated requirements."""
+    if not evidence.sufficient or not evidence.findings:
+        return False
+    policies = [s.policy_metadata for s in evidence.sources if s.policy_metadata]
+    if temporal.dates:
+        if any(not any(policy.effective_on(day) for policy in policies) for day in temporal.dates):
+            return False
+        if temporal.interval and set(documents) - {s.document_id for s in evidence.sources}:
+            return False
+    if temporal.all_versions and set(documents) - {s.document_id for s in evidence.sources}:
+        return False
+    if temporal.comparison and len({s.document_id for s in evidence.sources}) < 2 and not temporal.dates:
+        return False
+    from app.indexing.relationships import explicit_relationships
+    # A reference, contradiction or dependency isn't proof of the connected rule.
+    if any(edge.kind != "REFERENCES" for item in evidence.sources
+           for edge in explicit_relationships(item.text, item.document_name)):
+        return False
+    clauses = [set()]
+    for token in question.split():
+        word = token.strip(".,;:?!").casefold()
+        if word in {"and", "or", "including", "plus"}:
+            clauses.append(set())
+        else:
+            clauses[-1].update(_tokens(word))
+        if token.endswith((";", "?", ".")):
+            clauses.append(set())
+    terms = set().union(*(_tokens(f.text) for f in evidence.findings))
+    from calendar import month_name, month_abbr
+    months = {m.casefold() for m in (*month_name, *month_abbr)}
+    objectives = [{t for t in clause if t not in months and not t[0].isdigit()}
+                  for clause in clauses]
+    if policies:
+        for clause in objectives:
+            clause.difference_update({"identify", "give", "state", "report"})
+    if temporal.dates:
+        for clause in objectives:
+            clause.difference_update({"change", "changed", "differ", "difference"})
+    objectives = [clause for clause in objectives if clause]
+    if len(objectives) > 1:
+        for objective in objectives:
+            if not objective & terms:
+                return False
+    return True
