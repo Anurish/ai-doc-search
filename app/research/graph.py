@@ -301,6 +301,25 @@ def has_citation_marker(text: str) -> bool:
     return bool(re.search(r"\[[0-9]+(?:\s*[,–-]\s*[0-9]+)*\]", text))
 
 
+def recovered_arithmetic(calculations, sources):
+    """Expose successful tool records only, without implying policy applicability."""
+    citations = {str(item.source_id): index for index, item in enumerate(sources, 1)}
+    lines = []
+    symbols = {"add": "+", "subtract": "-", "multiply": "\u00d7", "divide": "/"}
+    for key, record in calculations.items():
+        ids = calculation_sources([key], calculations)
+        if not ids.keys() <= citations.keys():
+            continue
+        left, right = (record[side]["value"] for side in ("left", "right"))
+        op = record["operation"]
+        expression = f"{left} {symbols[op]} {right}" if op in symbols else f"{op}({left}, {right})"
+        refs = " ".join(f"[{citations[item]}]" for item in ids)
+        lines.append(f"- {expression} = {record['result']} {refs}".rstrip())
+    if not lines:
+        return ""
+    return "Verified arithmetic only. Applicability has not been established.\n\n" + "\n".join(lines)
+
+
 def calculation_sources(calculation_ids, calculations):
     """Follow each verified calculator reference back to its retrieved operands."""
     sources = {}
@@ -344,6 +363,8 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
     } if json_actions else {}
     answer_schema = json.dumps(Answer.model_json_schema(), separators=(",", ":"))
     native = model.bind_tools(tools) if not json_actions else model
+    # Current-turn retrieval context only. Never checkpoint or log search text.
+    retrieval_queries: dict[str, None] = {}
     failed_calls: set[str] = set()
     journal: list[dict[str, str]] = []
     counters = {"provider_calls": 0, "tokens": 0}
@@ -660,6 +681,7 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                     continue
             work.append((call, call["name"], args, False))
         bundles = {id(call): [] for call in state["pending"]}
+        bundled_sources = {id(call): {} for call in state["pending"]}
         for call, name, args, refresh in work:
             result = {"error": "Tool budget exhausted"}
             is_search = isinstance(name, str) and (
@@ -716,6 +738,9 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                             async with asyncio.timeout(max(0, research_deadline - monotonic())):
                                 invoked = True
                                 if is_search:
+                                    query = args.get("query") or args.get("entity")
+                                    if isinstance(query, str) and query.strip():
+                                        retrieval_queries[query[:1000]] = None
                                     observed["corrective_attempts"] += int(len(searches) > 1)
                                 result = await invoke_tool(by_name[name], args)
                         except TimeoutError:
@@ -785,13 +810,17 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                 # Keep full citation identities server-side and send compact tool data.
                 payload_sources = []
                 for item in retained:
-                    data = compact_source(item)
+                    sent = bundled_sources[id(call)]
+                    data = sent.get(item["source_id"])
+                    if data is None:
+                        data = compact_source(item)
+                        sent[item["source_id"]] = data
+                        payload_sources.append(data)
                     if item.get("relationships"):
                         data["relationships"] = [
                             {k: v for k, v in edge.items() if k not in {"evidence", "path_sources"}}
                             for edge in item["relationships"]
                         ]
-                    payload_sources.append(data)
                 result = {"sources": payload_sources, "duplicate": duplicate_count, "filtered": filtered_count}
             if is_search:
                 stalled = 0 if new_count or graph_paths else stalled + 1
@@ -853,14 +882,17 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                 else:
                     detail["arguments"] = serialized[:2000]
             journal.append(detail)
-            payload = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
-            if name in ("list_documents", "get_document_versions") and len(payload.encode()) > settings.research_context_chars // 2:
-                payload = json.dumps({"guidance": "Metadata exceeds budget. Search across the selection instead."})
-            bundles[id(call)].append((name, payload))
+            if name in ("list_documents", "get_document_versions"):
+                payload = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+                if len(payload.encode()) > settings.research_context_chars // 2:
+                    result = {"guidance": "Metadata exceeds budget. Search across the selection instead."}
+            # A graph expansion can enrich an earlier result in the same tool
+            # response. Serialize once after the whole batch, without duplicate passages.
+            bundles[id(call)].append((name, result))
         for call in state["pending"]:
             parts = bundles[id(call)]
-            payload = parts[0][1] if len(parts) == 1 else json.dumps(
-                [{"tool": label, "result": json.loads(data)} for label, data in parts],
+            payload = json.dumps(
+                parts[0][1] if len(parts) == 1 else [{"tool": label, "result": data} for label, data in parts],
                 ensure_ascii=False, separators=(",", ":"),
             )
             messages.append(
@@ -903,6 +935,7 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                 )
     except TimeoutError:
         result = {**(latest or initial), **counters, "status": "timeout"}
+    result["retrieval_queries"] = list(retrieval_queries)
     result["details"] = [
         *journal,
         {"label": "Execution", "status": result["status"],

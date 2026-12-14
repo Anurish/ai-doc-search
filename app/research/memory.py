@@ -165,11 +165,7 @@ async def cited_passages(session, conversation, selection, documents, temporal):
     for chunk in rows:
         doc = documents[chunk.document_id]
         metadata = PolicyMetadata.model_validate(doc.policy_metadata or {})
-        if temporal.today and not temporal.comparison and (
-            metadata.valid_from or metadata.valid_to or metadata.status in {"draft", "withdrawn", "superseded"}
-        ) and not metadata.effective_on(temporal.today):
-            continue
-        if not temporal.applies(metadata):
+        if not temporal.allows_recovery(metadata):
             continue
         refreshed[chunk.id] = source(doc, chunk).model_dump(
             mode="json", exclude={"policy_metadata": {"supersedes_id"}},

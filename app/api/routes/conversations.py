@@ -21,6 +21,7 @@ from app.api.routes.retrieval import (
     Scope, Search, Source, filter_document_versions, scoped_documents, search_documents, search_authorized, source, validate_citation_sources,
 )
 from app.core.timing import timings
+from app.document_policy import PolicyMetadata
 from app.core.config import get_settings
 from app.core.database import get_db_session
 from app.embeddings.providers import LocalEmbeddingProvider
@@ -32,9 +33,11 @@ from app.research.approval import (
     consume_approval, issue_approval, limit_research_requests, submission, verify_submission,
 )
 from app.research.checkpoints import research_checkpointer
-from app.research.graph import calculation_sources, run_research
+from app.research.graph import calculation_sources, recovered_arithmetic, run_research
 from app.research.memory import cited_passages, conversation_context, forget_semantic_memory
-from app.research.local_evidence import covers_objectives, render_local_findings, select_local_evidence
+from app.research.local_evidence import (
+    covers_objectives, recovered_findings, recovery_context, render_local_findings, select_local_evidence,
+)
 from app.research.provider_policy import PrivateProviderPayload, protect_provider_payload
 from app.research.providers import configured_providers, provider_model
 from app.research.routing import Recommendation, RouteRequest, choose_provider, permitted, record_attempt, unavailable
@@ -612,39 +615,63 @@ async def chat(
         elif completion != "complete":
             notice = "Agentic research could not be completed. " + completion.replace("_", " ").capitalize() + "."
         if completion not in ("complete", "partial") or (completion == "partial" and not claims):
+            context, linked = recovery_context(
+                question, result.get("retrieval_queries", ()), history,
+                continuation=any(e["label"] == "refresh_citations" and e["status"] == "executed"
+                                 for e in observed["events"]),
+            )
+            merged = {item.source_id: item for item in map(Source.model_validate, evidence.values())}
             if request.planned_source_ids:
-                planned = await planned_sources()
-                merged = {item.source_id: item for item in planned}
-                for item in evidence.values():
-                    current = Source.model_validate(item)
-                    merged.setdefault(current.source_id, current)
-                fallback_sources = list(merged.values())
-            elif not evidence and scope.document_ids:
-                fallback_sources = await search_documents(
+                for item in await planned_sources():
+                    merged.setdefault(item.source_id, item)
+            if not merged and date_filter.document_ids:
+                retrieved = await search_documents(
                     organization_id, workspace_id,
-                    date_filter.model_copy(update={"limit": 5}),
+                    date_filter.model_copy(update={"query": context[:1000], "limit": 5}),
                     user, session,
                 )
+                merged.update((item.source_id, item) for item in retrieved)
                 evidence_event = {"label": "hybrid_search", "status": "executed",
-                                  "retrieved": len(fallback_sources), "discovered": len(fallback_sources)}
+                                  "retrieved": len(retrieved), "discovered": len(retrieved)}
                 observed["events"].append(evidence_event)
                 trace_event(evidence_event)
+            if linked and history:
+                for row in await refresh_citations():
+                    item = Source.model_validate(row)
+                    merged.setdefault(item.source_id, item)
+
+            # Validate the union before extracting any text or rendering operands.
+            # The commit boundary repeats this check for the final citation set.
+            current = filter_document_versions(await authorize(), date_filter)
+            allowed = {key for key, doc in current.items()
+                       if temporal.allows_recovery(PolicyMetadata.model_validate(doc.policy_metadata or {}))}
+            fallback_sources = [item for item in merged.values() if item.document_id in allowed]
+            await validate_citation_sources(session, current, fallback_sources)
+            calculations = result["calculations"]
+            required = set(calculation_sources(calculations, calculations))
+            if evidence or linked or calculations:
+                local_evidence = recovered_findings(context, fallback_sources, set(evidence), required)
             else:
-                fallback_sources = [Source.model_validate(item) for item in evidence.values()]
-            from app.indexing.hybrid import BGE
-            local_evidence = await select_local_evidence(
-                question, fallback_sources, LocalEmbeddingProvider(model_name=BGE, scope=(workspace_id, user.id)), comparison=temporal.comparison,
-            )
+                from app.indexing.hybrid import BGE
+                local_evidence = await select_local_evidence(
+                    context, fallback_sources, LocalEmbeddingProvider(model_name=BGE, scope=(workspace_id, user.id)),
+                    comparison=temporal.comparison,
+                )
             sources = local_evidence.sources
-            paragraphs = [render_local_findings(local_evidence, effective_on=temporal.day)] if local_evidence.findings else []
+            paragraphs = []
             if local_evidence.findings:
-                notice += " Relevant local evidence is shown; it has not been synthesized." if notice else (
-                    "Agentic research did not complete. Relevant local evidence is shown without synthesis."
-                )
+                description = ("Relevant local evidence is shown without synthesis."
+                               if any(f.score for f in local_evidence.findings)
+                               else "Retrieved passages are shown without synthesis. Relevance is unconfirmed.")
+                notice = " ".join(filter(None, [notice, description]))
+                paragraphs.append(render_local_findings(local_evidence, effective_on=temporal.day))
+            elif fallback_sources:
+                notice = " ".join(filter(None, [notice, "Retrieved passages could not establish a relevant finding."]))
             else:
-                notice += " No relevant local evidence was found in the selected documents." if notice else (
-                    "Agentic research did not complete, and no relevant local evidence was found."
-                )
+                notice = " ".join(filter(None, [notice, "No eligible passages were retrieved."]))
+            arithmetic = recovered_arithmetic(calculations, sources)
+            if arithmetic:
+                paragraphs.append(arithmetic)
             compression_event = {
                 "label": "local_evidence_compression", "status": "executed",
                 "findings": len(local_evidence.findings), "embedding_ranked": local_evidence.embedding_used,

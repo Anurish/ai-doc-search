@@ -19,6 +19,15 @@ class TemporalScope:
     all_versions: bool = False
     today: date | None = None
 
+    def allows_recovery(self, metadata):
+        # A dated or historical request keeps its own scope. For an undated
+        # follow-up do not restore expired, future or withdrawn policies.
+        if self.today and not self.comparison and (
+            metadata.valid_from or metadata.valid_to or metadata.status in {"draft", "withdrawn", "superseded"}
+        ):
+            return metadata.effective_on(self.today)
+        return self.applies(metadata)
+
     def applies(self, metadata):
         if self.day:
             return metadata.effective_on(self.day)

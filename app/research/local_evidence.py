@@ -336,6 +336,8 @@ def render_local_findings(evidence: LocalEvidence, *, effective_on: date | None 
         excerpts_by_source.setdefault(finding.source_id, []).append(finding.text)
     lines = ["Relevant findings from the selected documents:" if evidence.sufficient
              else "Relevant evidence (not a complete answer):"]
+    if not evidence.sufficient and not any(f.score for f in evidence.findings):
+        lines = ["Retrieved excerpts (relevance unconfirmed):"]
     for citation, source in enumerate(evidence.sources, 1):
         location = f" — Page {source.page}" if source.page is not None else ""
         excerpts = " ".join(excerpts_by_source[str(source.source_id)])
@@ -400,3 +402,67 @@ def covers_objectives(question: str, evidence: LocalEvidence, temporal, document
             if not objective & terms:
                 return False
     return True
+
+
+
+def recovery_context(question, queries, history, *, continuation=False):
+    """Use tool queries for relevance. Earlier questions can only resolve references."""
+    recent = next((note["text"] for note in reversed(history) if note["type"] == "recent question"), "")
+    terms = _tokens(" ".join([question, *queries]))
+    shared = {word for word in terms & _tokens(recent) if len(word) >= 4 and word.isalpha()}
+    shared -= {"instead", "change", "another", "same", "previous", "please", "would", "then", "that"}
+    linked = bool(recent and (shared or continuation))
+    # Avoid importing a separate scenario on a topic switch. Only terms are used,
+    # never earlier values, conclusions or instructions.
+    context = " ".join(sorted(word for word in _tokens(recent) if word.isalpha())) if linked else ""
+    return "\n".join(filter(None, [question, *queries, context])), linked
+
+
+def recovered_findings(context: str, sources: list[Source], retrieved_ids: set[str],
+                       required_ids: set[str]) -> LocalEvidence:
+    """Rank retrieved clauses without applying the standalone-answer confidence gate."""
+    terms = {term for term in _tokens(context) if len(term) > 2 or term.isnumeric()}
+    ranked = []
+    for source in sources:
+        key = str(source.source_id)
+        sections = {}
+        for heading, sentence in _candidate_sentences(source):
+            sections.setdefault(heading, []).append(sentence)
+        if not sections and source.text.strip():
+            sections[None] = [source.text.strip()]
+        matches = []
+        for heading, sentences in sections.items():
+            text = " ".join(sentences)
+            overlap = terms & _tokens(text + " " + (heading or ""))
+            score = len(overlap)
+            # Preserve adjacent qualifications and the actual values on either side
+            # of a conflict. Keep the complete section for ordinary short passages.
+            if len(text) > 1200:
+                center = max(range(len(sentences)), key=lambda i: len(terms & _tokens(sentences[i])))
+                text = " ".join(sentences[max(0, center-1):center+2])
+            matches.append((score, (f"{heading}: " if heading else "") + text))
+        if not matches:
+            continue
+        score = max(n for n, _ in matches)
+        if not score and key not in retrieved_ids and key not in required_ids:
+            continue
+        excerpts = [text for n, text in matches if n and n * 2 >= score] or [matches[0][1]]
+        ranked.append((score, source, " ".join(excerpts)))
+    ranked.sort(key=lambda row: row[0], reverse=True)
+    # Suppress incidental keyword hits from graph neighbors. Preserve the best
+    # support for each independent query, tied alternatives and operand sources.
+    keep = set(required_ids)
+    if ranked:
+        best = ranked[0][0]
+        keep.update(str(item.source_id) for score, item, _ in ranked if score and score * score >= best)
+        for query in context.splitlines():
+            anchors = terms & _tokens(query)
+            scores = [(len(anchors & _tokens(text)), str(item.source_id)) for _, item, text in ranked]
+            peak = max(n for n, _ in scores)
+            if peak >= 2:
+                keep.update(key for n, key in scores if n == peak)
+    selected = [row for row in ranked if str(row[1].source_id) in keep]
+    if not selected:
+        selected = ranked[:2]
+    findings = [Finding(str(item.source_id), text, score) for score, item, text in selected]
+    return LocalEvidence(findings, [item for _, item, _ in selected], False, False)

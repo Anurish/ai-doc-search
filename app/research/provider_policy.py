@@ -27,7 +27,10 @@ def provider_failure(exc: Exception) -> str:
     ):
         return "provider_billing_unavailable"
     code = (getattr(exc, "status_code", None) or getattr(exc, "code", None)
+            or getattr(getattr(exc, "response", None), "status_code", None)
             or getattr(exc.__cause__, "code", None))
+    if code == 413 and isinstance(error, dict) and error.get("code") == "rate_limit_exceeded":
+        return "rate_limited"
     return {
         401: "provider_authentication_failed", 403: "provider_access_denied",
         404: "model_unavailable", 429: "rate_limited", 502: "provider_unavailable",
@@ -112,6 +115,9 @@ def provider_diagnostic(exc: Exception) -> dict:
 def retry_delay(exc: Exception) -> float | None:
     response = getattr(exc, "response", None)
     headers = getattr(response, "headers", {}) or {}
+    # Retrying an unchanged oversized payload cannot correct a size rejection.
+    if getattr(exc, "status_code", None) == 413 or getattr(response, "status_code", None) == 413:
+        return None
     if provider_failure(exc) not in ("rate_limited", "provider_unavailable"):
         return None
     try:
