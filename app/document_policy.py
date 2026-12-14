@@ -58,7 +58,14 @@ _FIELDS = {
 def extract_policy_metadata(text: str) -> PolicyMetadata | None:
     """Capture unambiguous front-matter declarations for later user verification."""
     declarations: dict[str, set[str]] = {}
+    open_declaration = False
     for line in text.splitlines()[:18]:
+        # Exact front-matter declarations only. An absent end is still unknown.
+        if line.strip().casefold().removesuffix(".") in {
+            "validity is open-ended", "validity: open-ended", "valid to: open-ended",
+        }:
+            open_declaration = True
+            continue
         match = _DECLARATION.search(line.strip())
         if match:
             key = _FIELDS[match[1].lower()]
@@ -78,6 +85,8 @@ def extract_policy_metadata(text: str) -> PolicyMetadata | None:
                 break
             except ValueError:
                 continue
+    if open_declaration and fields.get("valid_from") and "valid_to" not in declarations:
+        fields["open_ended"] = True
     if fields.get("valid_from") and fields.get("valid_to") and fields["valid_to"] <= fields["valid_from"]:
         del fields["valid_from"], fields["valid_to"]
     return PolicyMetadata.model_validate(fields) if fields else None

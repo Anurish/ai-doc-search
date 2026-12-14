@@ -426,6 +426,20 @@ async def chat(
             raise HTTPException(status_code=403, detail="Cloud permission is unavailable")
         return documents
 
+    async def planned_sources() -> list[Source]:
+        authorized_documents = filter_document_versions(await authorize(), date_filter)
+        chunk_rows = await session.scalars(select(DocumentChunk).where(
+            DocumentChunk.id.in_(request.planned_source_ids),
+            DocumentChunk.document_id.in_(authorized_documents),
+        )) if request.planned_source_ids else []
+        chunks = {chunk.id: chunk for chunk in chunk_rows}
+        if set(chunks) != set(request.planned_source_ids):
+            raise HTTPException(403, "Planned evidence is outside the selected document scope")
+        return [
+            source(authorized_documents[chunks[key].document_id], chunks[key])
+            for key in dict.fromkeys(request.planned_source_ids)
+        ]
+
     async def replay(message_id, audit):
         message = await session.scalar(select(Message).options(selectinload(Message.citations)).where(
             Message.id == message_id, Message.conversation_id == conversation_id,
@@ -571,12 +585,21 @@ async def chat(
                 paragraphs.append(f'**{heading}** "{quote}" [{index}]')
         if answer and answer.limitations:
             paragraphs.extend(f"**Limitation** {item}" for item in answer.limitations)
+        if scope.document_ids and not claims and completion in ("partial", "complete"):
+            completion = "partial"
         if completion == "partial":
             notice = "Some findings could not be verified from the selected evidence."
         elif completion != "complete":
             notice = "Agentic research could not be completed. " + completion.replace("_", " ").capitalize() + "."
-        if completion not in ("complete", "partial"):
-            if not evidence and scope.document_ids:
+        if completion not in ("complete", "partial") or (completion == "partial" and not claims):
+            if request.planned_source_ids:
+                planned = await planned_sources()
+                merged = {item.source_id: item for item in planned}
+                for item in evidence.values():
+                    current = Source.model_validate(item)
+                    merged.setdefault(current.source_id, current)
+                fallback_sources = list(merged.values())
+            elif not evidence and scope.document_ids:
                 fallback_sources = await search_documents(
                     organization_id, workspace_id,
                     date_filter.model_copy(update={"limit": 5}),
@@ -634,18 +657,7 @@ async def chat(
                     raise HTTPException(409, "The request ID belongs to a different submission")
                 return await replay(UUID(audit["message_id"]), audit)
         if request.planned_source_ids is not None:
-            authorized_documents = filter_document_versions(await authorize(), date_filter)
-            chunk_rows = await session.scalars(select(DocumentChunk).where(
-                DocumentChunk.id.in_(request.planned_source_ids),
-                DocumentChunk.document_id.in_(authorized_documents),
-            )) if request.planned_source_ids else []
-            chunks = {chunk.id: chunk for chunk in chunk_rows}
-            if set(chunks) != set(request.planned_source_ids):
-                raise HTTPException(403, "Planned evidence is outside the selected document scope")
-            retrieved_sources = [
-                source(authorized_documents[chunks[key].document_id], chunks[key])
-                for key in dict.fromkeys(request.planned_source_ids)
-            ]
+            retrieved_sources = await planned_sources()
         else:
             retrieved_sources = await search_documents(
                 organization_id, workspace_id,

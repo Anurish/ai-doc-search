@@ -13,7 +13,7 @@ from app.core.timing import timed
 from app.api.dependencies import get_current_user
 from app.api.schemas import DocumentResponse
 from app.api.document_access import authorize_document_ids
-from app.api.routes.documents import require_workspace_access
+from app.api.routes.documents import require_workspace_access, resolve_declared_validity
 from app.core.database import get_db_session
 from app.core.middleware import request_correlation
 from app.document_policy import PolicyMetadata
@@ -78,13 +78,14 @@ async def scoped_documents(
     await authorize_document_ids(
         session, organization, workspace, request.document_ids, owner_id=user.id,
     )
-    return {doc.id: doc for doc in await session.scalars(select(Document).where(
+    rows = await session.scalars(select(Document).where(
         Document.id.in_(request.document_ids),
         Document.organization_id == organization,
         Document.workspace_id == workspace,
         Document.uploader_id == user.id,
         Document.status == DocumentStatus.COMPLETED.value,
-    ).execution_options(populate_existing=True))}
+    ).execution_options(populate_existing=True))
+    return {doc.id: doc for doc in await resolve_declared_validity(session, list(rows))}
 
 
 @timed("temporal_filter")
@@ -123,6 +124,10 @@ async def validate_citation_sources(
             and item.text and chunk.content.startswith(item.text)
         ):
             raise HTTPException(status_code=409, detail="Cited evidence changed; submit a new request")
+        if item.policy_metadata is not None:
+            current = PolicyMetadata.model_validate(documents[chunk.document_id].policy_metadata or {})
+            if current.model_dump(exclude={"supersedes_id"}) != item.policy_metadata.model_dump(exclude={"supersedes_id"}):
+                raise HTTPException(409, "Cited policy metadata changed; submit a new request")
 
 
 @router.post("/search", response_model=list[Source])

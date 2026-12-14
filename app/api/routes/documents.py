@@ -23,7 +23,7 @@ from app.api.schemas import (
 from app.core.config import get_settings
 from app.core.database import get_db_session
 from app.core.storage import delete_object, download_object, upload_object
-from app.document_policy import PolicyMetadata
+from app.document_policy import PolicyMetadata, extract_policy_metadata
 from app.embeddings.providers import LocalEmbeddingProvider
 from app.embeddings.service import generate_document_chunks
 from app.ingestion.queue import enqueue_document
@@ -181,6 +181,37 @@ async def upload_document(
     return document
 
 
+async def resolve_declared_validity(session: AsyncSession, documents: list[Document]) -> list[Document]:
+    """Recover declarations missed by older ingestion without writing back or overriding edits."""
+    candidates = {doc.id: doc for doc in documents if doc.policy_metadata
+                  and doc.status == DocumentStatus.COMPLETED.value
+                  and doc.policy_metadata.get("valid_from") and not doc.policy_metadata.get("valid_to")
+                  and not doc.policy_metadata.get("open_ended") and not doc.policy_metadata.get("verified")}
+    if not candidates:
+        return documents
+    rows = await session.execute(select(
+        ExtractedSection.document_id, func.left(ExtractedSection.content, 4096),
+    ).join(Document, Document.id == ExtractedSection.document_id).where(
+        ExtractedSection.document_id.in_(candidates), ExtractedSection.position == 0,
+        select(ProcessingJob.id).where(
+            ProcessingJob.document_id == Document.id, ProcessingJob.status == "completed",
+            ProcessingJob.updated_at >= Document.updated_at,
+        ).exists(),
+    ))
+    replacements = {}
+    for key, header in rows:
+        declared = extract_policy_metadata(header)
+        doc = candidates[key]
+        if declared and declared.open_ended and declared.model_copy(
+            update={"open_ended": False},
+        ) == PolicyMetadata.model_validate(doc.policy_metadata):
+            # Return a detached projection so a later commit cannot mutate the original row.
+            copy = Document(**{col.key: getattr(doc, col.key) for col in Document.__table__.columns})
+            copy.policy_metadata = declared.model_dump(mode="json")
+            replacements[key] = copy
+    return [replacements.get(doc.id, doc) for doc in documents]
+
+
 @router.get(
     "/organizations/{organization_id}/workspaces/{workspace_id}/documents",
     response_model=list[DocumentResponse],
@@ -201,7 +232,7 @@ async def list_documents(
         )
         .order_by(Document.created_at.desc())
     )
-    items = list(documents)
+    items = await resolve_declared_validity(session, list(documents))
     failed_ids = [item.id for item in items if item.status == DocumentStatus.FAILED.value]
     if failed_ids:
         jobs = await session.scalars(

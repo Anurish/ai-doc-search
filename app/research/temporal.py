@@ -79,7 +79,7 @@ def resolve_scope(request: ChatRequest, now: datetime | None = None) -> Temporal
         if comparison or invalid or dates - {request.effective_on}:
             warning = f"Manual date {request.effective_on} takes priority. Clear it to use the question's date or compare versions."
         return TemporalScope(request.effective_on, "Manual filter", warning=warning)
-    if not (request.automatic or request.mode == "auto"):
+    if not (request.automatic or request.mode in {"auto", "agent"}):
         return TemporalScope(None, "No date filter")
     if invalid:
         return TemporalScope(None, "Invalid date", warning="Invalid calendar date. Select a valid effective date.")

@@ -34,7 +34,7 @@ class SearchArguments(BaseModel):
 class SectionArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    source_id: UUID
+    source_id: UUID = Field(description="Chunk source_id returned by search, never a document_id.")
     neighbors: int = Field(default=1, ge=0, le=4)
 
 
@@ -45,7 +45,9 @@ class TemporalSearchArguments(SearchArguments):
 class VersionArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    document_family_id: UUID | None = None
+    document_id: UUID | None = Field(None, description="Selected document UUID from list_documents.")
+    as_of: date | None = Field(None, description="Mark applicability on this date.")
+    document_family_id: UUID | None = Field(None, description="Only a known family UUID. Omit for all families.")
 
 
 class GraphToolArguments(GraphArguments):
@@ -147,16 +149,26 @@ def build_tools(organization, workspace, user, session, document_ids, *, allow_i
     async def list_selected():
         documents = await scoped_documents(scope, organization, workspace, *context)
         return [
-            {"document_id": str(doc.id), "document_name": doc.original_filename}
+            {"document_id": str(doc.id), "document_name": doc.original_filename,
+             **{key: value for key, value in (doc.policy_metadata or {}).items()
+                if value and key in {"document_family_id", "version"}}}
             for doc in sorted(documents.values(), key=lambda item: (item.original_filename, item.id))
         ]
 
-    async def get_versions(document_family_id=None):
+    async def get_versions(document_family_id=None, document_id=None, as_of=None):
+        if effective_on is not None and as_of not in (None, effective_on):
+            return {"error": "Use the approved applicability date", "code": "date_mismatch"}
+        day = effective_on or as_of
         documents = await scoped_documents(scope, organization, workspace, *context)
         versioned = [(doc, PolicyMetadata.model_validate(doc.policy_metadata))
                      for doc in documents.values() if doc.policy_metadata is not None]
+        if document_id is not None and document_id not in documents:
+            return {"error": "Use a selected document_id from list_documents", "code": "outside_selection"}
         versions = [(doc, metadata) for doc, metadata in versioned
-                    if document_family_id is None or metadata.document_family_id == document_family_id]
+                    if (document_family_id is None or metadata.document_family_id == document_family_id)
+                    and (document_id is None or doc.id == document_id)]
+        if not versions and document_family_id in documents:
+            return {"error": "Use document_id for a selected document UUID", "code": "wrong_id_type"}
         versions.sort(key=lambda item: (item[1].valid_from or date.min, item[0].id), reverse=True)
         overlaps = [
             [str(doc.id), str(other.id)]
@@ -168,7 +180,8 @@ def build_tools(organization, workspace, user, session, document_ids, *, allow_i
         ]
         return {
             "versions": [{"document_id": str(doc.id), "document_name": doc.original_filename,
-                          **metadata.model_dump(mode="json", exclude={"supersedes_id"}),
+                          **metadata.model_dump(mode="json", exclude_none=True, exclude={"supersedes_id"}),
+                          **({"effective": metadata.effective_on(day)} if day else {}),
                           "supersedes_id": str(metadata.supersedes_id)
                           if metadata.supersedes_id in documents else None}
                          for doc, metadata in versions[:25]],
@@ -203,6 +216,10 @@ def build_tools(organization, workspace, user, session, document_ids, *, allow_i
 
     async def propose_relationship(source_id, left, right, kind, excerpt):
         documents = await scoped_documents(scope, organization, workspace, *context)
+        if effective_on is not None:
+            documents = filter_document_versions(documents, Search(
+                document_ids=document_ids, query="Relationship evidence", as_of=effective_on,
+            ))
         chunk = await session.scalar(select(DocumentChunk).where(
             DocumentChunk.id == source_id, DocumentChunk.document_id.in_(documents),
         ))
@@ -210,7 +227,7 @@ def build_tools(organization, workspace, user, session, document_ids, *, allow_i
         if (chunk is None or excerpt not in chunk.content or any(endpoint is None for endpoint in endpoints)):
             return {"error": "Use typed entities and an exact excerpt from a selected source"}
         first, second = endpoints
-        if (first[0] == second[0] or any(len(key) > 255 or label.casefold() not in excerpt.casefold()
+        if (first[0] == second[0] or any(len(key) > 255 or len(label) > 240 or label.casefold() not in excerpt.casefold()
                                          for key, label in endpoints)):
             return {"error": "Both distinct entity names must appear in the exact excerpt"}
         edge_id = uuid5(chunk.id, repr((first, second, kind, excerpt, "inferred")))
@@ -237,7 +254,7 @@ def build_tools(organization, workspace, user, session, document_ids, *, allow_i
                     name="temporal_search", schema=TemporalSearchArguments),
         StructuredTool.from_function(
             coroutine=get_versions, name="get_document_versions", args_schema=VersionArguments,
-            description="Inspect selected policy versions and overlapping validity. Retrieve passages from each version before comparing their policies.",
+            description="List selected versions with {} or filter by document_id. Metadata is not evidence. Use temporal_search for dated passages.",
         ),
         StructuredTool.from_function(
             coroutine=graph_evidence, name="graph_search", args_schema=GraphToolArguments,
@@ -283,7 +300,12 @@ async def invoke_tool(tool: StructuredTool, arguments: dict):
         if exc.status_code in (401, 403):
             raise
         return {"error": str(exc.detail)}
-    except ValidationError:
-        return {"error": "Arguments do not match the tool schema"}
-    except ValueError as exc:
-        return {"error": str(exc)}
+    except ValidationError as exc:
+        errors = exc.errors(include_input=False, include_context=False, include_url=False)
+        fields = sorted({str(item["loc"][0]) for item in errors if item["loc"]
+                         and item["loc"][0] in tool.args_schema.model_fields})
+        code = "unexpected_field" if any(item["type"] == "extra_forbidden" for item in errors) else "invalid_argument"
+        return {"error": "Use only declared arguments. Check required fields and identifier types.",
+                "code": code, "fields": fields}
+    except ValueError:
+        return {"error": "Invalid tool value", "code": "invalid_value"}
