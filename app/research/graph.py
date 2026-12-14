@@ -236,7 +236,7 @@ def calculation_sources(calculation_ids, calculations):
 
 async def run_research(question, model, tools, authorize, settings, *, json_actions=False,
                        checkpointer=None, thread_id=None, final_model=None, history=(), trace_event=None,
-                       effective_on=None):
+                       effective_on=None, provider_observer=None):
     started = monotonic()
     deadline = started + settings.research_timeout
     final_seconds = min(20, settings.research_timeout * .45)
@@ -281,6 +281,9 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                 protect_provider_payload(settings, [str(response.content), str(response.tool_calls)])
             except Exception as exc:
                 status = provider_failure(exc)
+                if provider_observer:
+                    headers = getattr(getattr(exc, "response", None), "headers", None) or {}
+                    provider_observer(status, (monotonic() - call_started) * 1000, headers.get("retry-after"))
                 diagnostic = provider_diagnostic(exc)
                 profile = {
                     "message_count": len(messages),
@@ -307,6 +310,8 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                 retried = True
                 await asyncio.sleep(backoff)
             else:
+                if provider_observer:
+                    provider_observer("received", (monotonic() - call_started) * 1000)
                 usage = (response.usage_metadata or {}).get("total_tokens")
                 returned_model = provider_returned_model(response)
                 if returned_model and returned_model not in observed["model_identifiers"]:

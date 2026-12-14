@@ -37,12 +37,18 @@ from app.research.memory import conversation_context, forget_semantic_memory
 from app.research.local_evidence import render_local_findings, select_local_evidence
 from app.research.provider_policy import PrivateProviderPayload, protect_provider_payload
 from app.research.providers import configured_providers, provider_model
+from app.research.routing import Recommendation, RouteRequest, observe, recommend
 from app.research.tools import build_tools
 from app.research.temporal import apply_scope
 
 logger = logging.getLogger("uvicorn.error.documind.research")
 router = APIRouter(tags=["conversations"])
 CONVERSATION_PATH = "/organizations/{organization_id}/workspaces/{workspace_id}/conversations/{conversation_id}"
+
+
+@router.post("/research/route")
+async def research_route(request: RouteRequest, user: User = Depends(get_current_user)) -> Recommendation:
+    return recommend(get_settings(), request)
 
 
 @router.get("/research/status")
@@ -289,6 +295,12 @@ async def plan_automatic_research(
     }))
     approval = None
     providers = configured_providers(get_settings())
+    if not sufficient and request.routing_preference and not request.cloud_providers:
+        route = recommend(get_settings(), RouteRequest(
+            preference=request.routing_preference, graph=request.extract_graph_relationships,
+        ))
+        if route.provider:
+            request = request.model_copy(update={"cloud_providers": [route.provider]})
     if not sufficient and len(request.cloud_providers) == 1 and request.cloud_providers[0] in providers:
         agent_request = request.model_copy(update={
             "mode": "agent", "allow_cloud": True,
@@ -519,6 +531,7 @@ async def chat(
                 json_actions=provider in settings.research_json_providers.split(","),
                 checkpointer=checkpointer, thread_id=thread_id, final_model=final_model,
                 history=history,
+                provider_observer=lambda *args: observe(provider, getattr(settings, provider + "_model"), *args),
                 trace_event=lambda event: trace_event({"event": "research_step", **event}),
             )
         answer = result["answer"]

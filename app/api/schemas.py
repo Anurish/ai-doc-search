@@ -206,6 +206,7 @@ class ChatRequest(BaseModel):
     semantic_memory: bool | None = None
     cloud_data_categories: set[ResearchDataCategory] | None = Field(default=None, max_length=3)
     planned_source_ids: list[UUID] | None = Field(default=None, max_length=25)
+    routing_preference: Literal["balanced", "cost", "latency"] | None = None
     automatic: bool = False
     automatic_fallback: Literal["provider_unavailable", "user_declined", "approval_expired"] | None = None
 

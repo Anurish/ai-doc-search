@@ -2,8 +2,14 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import BaseModel, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Profile(BaseModel):
+    capability: int = Field(default=2, ge=0, le=3)
+    cost: int = Field(default=2, ge=1, le=3)
+    latency_ms: int = Field(default=2000, ge=1, le=120000)
 
 
 class Settings(BaseSettings):
@@ -55,6 +61,7 @@ class Settings(BaseSettings):
     groq_model: str = "openai/gpt-oss-20b"
     gemini_model: str = "gemini-3.1-flash-lite"
     openai_model: str = "gpt-5.4-mini"
+    research_routing_profiles: dict[str, Profile] = Field(default_factory=dict)
     research_json_providers: str = ""
     research_synthetic_traces: bool = False
     research_graph_inference_enabled: bool = False

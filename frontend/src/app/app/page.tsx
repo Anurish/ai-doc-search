@@ -85,6 +85,8 @@ export default function WorkspacePage() {
   const [memoryNotice, setMemoryNotice] = useState("");
   const [researchStatus, setResearchStatus] = useState<ResearchStatus>();
   const [selectedProvider, setSelectedProvider] = useState<CloudProvider>();
+  const [routingPreference, setRoutingPreference] = useState("balanced");
+  const autoRoute = researchMode === "auto" && !selectedProvider;
   const primaryProvider = selectedProvider ?? researchStatus?.cloud_providers?.[0] ?? "gemini";
   const submissionInProgress = useRef(false);
   const [indexingId, setIndexingId] = useState<string | null>(null);
@@ -484,7 +486,7 @@ export default function WorkspacePage() {
     }
   }
 
-  const retrySubmission = useRef<{ fingerprint: string; id: string } | null>(null);
+  const retrySubmission = useRef<{ fingerprint: string; id: string; provider?: CloudProvider } | null>(null);
 
   async function sendQuestion(event: FormEvent) {
     event.preventDefault();
@@ -514,10 +516,11 @@ export default function WorkspacePage() {
     setExtractRelationships(false);
     setQuestion("");
     const submittedConversation = conversationId;
-    const fingerprint = JSON.stringify([conversationId, sentQuestion, researchMode, plannedMode, primaryProvider,
+    const fingerprint = JSON.stringify([conversationId, sentQuestion, researchMode, plannedMode, autoRoute ? routingPreference : primaryProvider,
       [...searchScope].sort(), semanticMemory, submittedDate, submittedGraphInference]);
-    const submissionId = retrySubmission.current?.fingerprint === fingerprint
-      ? retrySubmission.current.id : crypto.randomUUID();
+    const retry = retrySubmission.current?.fingerprint === fingerprint ? retrySubmission.current : null;
+    const submissionId = retry?.id ?? crypto.randomUUID();
+    let routedProvider = retry?.provider ?? (autoRoute ? undefined : primaryProvider);
     submissionInProgress.current = true;
     setPendingQuestion(sentQuestion);
     setSending(true);
@@ -534,13 +537,24 @@ export default function WorkspacePage() {
       let automaticFallback: "provider_unavailable" | "user_declined" | "approval_expired" | undefined;
       let preparedChallenge: AutomaticPlan["approval"];
       const useAutomaticPreflight = researchMode === "auto" && plannedMode === "basic";
+      if (allowCloud && autoRoute && !routedProvider) {
+        const route = await api.post<{provider: CloudProvider | null}>("/research/route", {
+          preference: routingPreference, synthesis: true, graph: !!submittedGraphInference,
+        }, correlationId);
+        routedProvider = route.provider ?? undefined;
+        if (!routedProvider) {
+          automaticFallback = "provider_unavailable";
+          executionMode = "basic";
+          allowCloud = false;
+        }
+      }
       if (useAutomaticPreflight) {
-        const selectedProviderAvailable = researchStatus?.cloud_providers?.includes(primaryProvider) === true;
         automaticPlan = await api.post<AutomaticPlan>(base + "/research-plan", {
           question: sentQuestion,
           request_id: submissionId,
           mode: "auto",
-          cloud_providers: selectedProviderAvailable ? [primaryProvider] : [],
+          cloud_providers: routedProvider && canUseCloud ? [routedProvider] : [],
+          routing_preference: autoRoute && canUseCloud && !routedProvider ? routingPreference : undefined,
           limit: 5,
           document_ids: searchScope,
           semantic_memory: semanticMemory,
@@ -551,12 +565,13 @@ export default function WorkspacePage() {
         plannedSourceIds = automaticPlan.source_ids;
         preparedChallenge = automaticPlan.approval;
         if (preparedChallenge) {
+          routedProvider = preparedChallenge.provider;
           executionMode = "agent";
           allowCloud = true;
         } else {
           executionMode = "basic";
           allowCloud = false;
-          if (!automaticPlan.sufficient && !selectedProviderAvailable) automaticFallback = "provider_unavailable";
+          if (!automaticPlan.sufficient) automaticFallback = "provider_unavailable";
         }
       } else if (researchMode === "auto" && plannedMode === "agent" && !canUseCloud) {
         automaticFallback = "provider_unavailable";
@@ -565,7 +580,7 @@ export default function WorkspacePage() {
         question: sentQuestion,
         request_id: submissionId,
         mode: executionMode,
-        cloud_providers: allowCloud ? [primaryProvider] : [],
+        cloud_providers: allowCloud && routedProvider ? [routedProvider] : [],
         limit: 5,
         document_ids: searchScope,
         semantic_memory: allowCloud ? semanticMemory : undefined,
@@ -577,15 +592,18 @@ export default function WorkspacePage() {
       };
       let approvalId: string | undefined;
       if (allowCloud) {
+        if (!routedProvider) throw new Error("No eligible provider.");
         const challenge = preparedChallenge ?? await api.post<{ approval_id: string; expires_at: string; provider?: CloudProvider }>(
           base + "/research-approval", payload, correlationId,
         );
+        if (challenge.provider !== routedProvider) throw new Error("The approval provider changed.");
         setProgress("Waiting for cloud approval…");
+        const approvedProvider = routedProvider;
         const decision = await new Promise<"approve" | "decline" | "expired">((resolve) => {
           const remaining = Math.max(0, Date.parse(challenge.expires_at) - Date.now());
           const timer = window.setTimeout(() => resolve("expired"), remaining);
           setApproval({
-            provider: primaryProvider,
+            provider: approvedProvider,
             expiresAt: challenge.expires_at,
             decide: (decision) => {
               window.clearTimeout(timer);
@@ -623,12 +641,12 @@ export default function WorkspacePage() {
         }
         if (decision === "approve") {
           approvalId = challenge.approval_id;
-          setProgress(`Researching with ${providerName(primaryProvider)}…`);
+          setProgress(`Researching with ${providerName(routedProvider)}…`);
         }
       }
       const answer = await api.post<ChatMessage>(base + "/chat", {
         ...payload, mode: executionMode, allow_cloud: allowCloud, approval_id: approvalId,
-        cloud_providers: allowCloud ? [primaryProvider] : [],
+        cloud_providers: allowCloud && routedProvider ? [routedProvider] : [],
         cloud_data_categories: allowCloud ? ["question", "document_evidence", "earlier_questions"] : undefined,
         semantic_memory: allowCloud ? semanticMemory : undefined,
         extract_graph_relationships: allowCloud ? submittedGraphInference : undefined,
@@ -648,6 +666,13 @@ export default function WorkspacePage() {
         },
         answer,
       ]);
+      if (autoRoute && allowCloud && (answer.execution_trace?.status === "blocked" ||
+          ["timeout", "provider_error"].includes(answer.execution_trace?.outcome ?? ""))) {
+        setQuestion(sentQuestion);
+        setEffectiveOn(submittedDate ?? "");
+        setExtractRelationships(!!submittedGraphInference);
+        setMemoryNotice("Cloud research was interrupted. Send again to check available providers and approve a new request.");
+      }
       setScopeOverride(null);
       if (answer.position === 1) {
         const title = [...sentQuestion.replace(/\s+/g, " ")];
@@ -658,7 +683,7 @@ export default function WorkspacePage() {
       }
     } catch (caught) {
       if (conversationIdRef.current !== submittedConversation) return;
-      retrySubmission.current = { fingerprint, id: submissionId };
+      retrySubmission.current = { fingerprint, id: submissionId, provider: routedProvider };
       setQuestion(sentQuestion);
       setEffectiveOn(submittedDate ?? "");
       setExtractRelationships(!!submittedGraphInference);
@@ -879,20 +904,28 @@ export default function WorkspacePage() {
                 {(researchMode === "agent" || researchMode === "auto") && researchStatus?.cloud_configured && (
                   <>
                   <label>Provider{" "}
-                    <select value={primaryProvider} disabled={sending} onChange={(event) => {
-                      setSelectedProvider(event.target.value as CloudProvider);
+                    <select value={autoRoute ? "auto" : primaryProvider} disabled={sending} onChange={(event) => {
+                      setSelectedProvider(event.target.value === "auto" ? undefined : event.target.value as CloudProvider);
                       setCloudConsent(false);
                     }}>
+                      {researchMode === "auto" && <option value="auto">Automatic</option>}
                       {researchStatus.cloud_providers?.map((provider) =>
                         <option key={provider} value={provider}>{providerName(provider)}</option>)}
                     </select>
                   </label>
+                  {autoRoute && <label>Preference{" "}
+                    <select value={routingPreference} disabled={sending} onChange={event => setRoutingPreference(event.target.value)}>
+                      <option value="balanced">Balanced</option>
+                      <option value="cost">Lower cost</option>
+                      <option value="latency">Faster response</option>
+                    </select>
+                  </label>}
                   {researchMode === "agent" ? (
                     <label><input type="checkbox" checked={cloudConsent} disabled={sending}
                       onChange={(event) => setCloudConsent(event.target.checked)} />
                       Allow {providerName(primaryProvider)} to receive this question, relevant earlier questions from this selection, and selected excerpts for this request.
                     </label>
-                  ) : <small>Automatic will request approval before sending complex research to {providerName(primaryProvider)}.</small>}
+                  ) : <small>Automatic will request approval before sending complex research to {autoRoute ? "a named provider" : providerName(primaryProvider)}.</small>}
                   </>
                 )}
                 {researchStatus?.cloud_configured && researchStatus.graph_inference_configured &&
