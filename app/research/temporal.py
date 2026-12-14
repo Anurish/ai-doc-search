@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, timezone
 from string import punctuation
 
+from app.core.timing import timed
 from app.api.schemas import ChatRequest
 
 
@@ -60,6 +61,7 @@ def calendar_dates(words: list[str], today: date) -> tuple[set[date], bool]:
     return explicit | relative, False
 
 
+@timed("calendar")
 def resolve_scope(request: ChatRequest, now: datetime | None = None) -> TemporalScope:
     offset = timezone(timedelta(minutes=request.utc_offset_minutes))
     today = (now or datetime.now(UTC)).astimezone(offset).date()

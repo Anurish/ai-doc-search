@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.timing import timed
 from app.api.dependencies import get_current_user
 from app.api.routes.retrieval import Scope, Search, Source, filter_document_versions, scoped_documents, search_documents, source
 from app.core.database import get_db_session
@@ -54,6 +55,7 @@ class GraphResult(BaseModel):
 
 
 @router.post("/search/graph", response_model=GraphResult)
+@timed("graph")
 async def graph_search(
     organization_id: UUID, workspace_id: UUID, request: GraphSearch,
     user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db_session),

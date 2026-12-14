@@ -13,6 +13,7 @@ from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.core.timing import measure
 from app.research.provider_policy import (
     PrivateProviderPayload, protect_provider_payload, provider_diagnostic,
     provider_failure, retry_delay,
@@ -275,7 +276,8 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
             counters["provider_calls"] += 1
             try:
                 async with asyncio.timeout(min(25, max(0, until - monotonic()))):
-                    response = await client.ainvoke(messages)
+                    with measure("inference_" + stage.lower().replace(" ", "_")):
+                        response = await client.ainvoke(messages)
                 protect_provider_payload(settings, [str(response.content), str(response.tool_calls)])
             except Exception as exc:
                 status = provider_failure(exc)

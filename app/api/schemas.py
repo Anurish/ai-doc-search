@@ -151,6 +151,7 @@ class ExecutionTrace(BaseModel):
     provider_calls: int = 0
     reported_tokens: int | None = None
     usage_reports: int = 0
+    stage_ms: dict[str, float] = Field(default_factory=dict)
     latency_ms: int
     retrieval: list[str]
     retrieved: int

@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.timing import timed
 from app.api.dependencies import get_current_user
 from app.api.schemas import DocumentResponse
 from app.api.document_access import authorize_document_ids
@@ -69,6 +70,7 @@ def source(document: Document, chunk: DocumentChunk) -> Source:
     )
 
 
+@timed("permissions")
 async def scoped_documents(
     request: Scope, organization: UUID, workspace: UUID, user: User, session: AsyncSession,
 ) -> dict[UUID, Document]:
@@ -85,6 +87,7 @@ async def scoped_documents(
     ).execution_options(populate_existing=True))}
 
 
+@timed("temporal_filter")
 def filter_document_versions(documents: dict[UUID, Document], request: Search) -> dict[UUID, Document]:
     if request.as_of is None and request.document_family_id is None:
         return documents
@@ -99,6 +102,7 @@ def filter_document_versions(documents: dict[UUID, Document], request: Search) -
     return eligible
 
 
+@timed("citation_check")
 async def validate_citation_sources(
     session: AsyncSession, documents: dict[UUID, Document], sources: list[Source],
 ) -> None:
@@ -126,9 +130,14 @@ async def search_documents(
     organization_id: UUID, workspace_id: UUID, request: Search,
     user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db_session),
 ) -> list[Source]:
-    documents = filter_document_versions(
-        await scoped_documents(request, organization_id, workspace_id, user, session), request,
-    )
+    documents = await scoped_documents(request, organization_id, workspace_id, user, session)
+    return await search_authorized(organization_id, workspace_id, request, user, session, documents)
+
+
+async def search_authorized(organization_id: UUID, workspace_id: UUID, request: Search,
+                            user: User, session: AsyncSession, documents: dict[UUID, Document]) -> list[Source]:
+    """Use an already checked initial scope and recheck it after vector search."""
+    documents = filter_document_versions(documents, request)
     try:
         ranked = await query_points(
             workspace_id, user.id, list(documents), request.query, request.strategy,

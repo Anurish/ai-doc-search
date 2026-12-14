@@ -11,6 +11,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from app.core.timing import stages, timings
 from app.core.sessions import session_cookie_name
 
 
@@ -101,11 +102,16 @@ class ObservabilityMiddleware(BaseHTTPMiddleware):
             if request.url.path in {"/auth/login", "/auth/session"} and len(window) > 5:
                 await asyncio.sleep(min(0.05 * (len(window) - 5), 0.5))
 
+        marker = stages.set({})
         token = request_correlation.set(request_id)
         try:
             response = await call_next(request)
         finally:
             request_correlation.reset(token)
+            measured = timings()
+            stages.reset(marker)
+        if measured:
+            response.headers["Server-Timing"] = ", ".join(f"{k};dur={v}" for k, v in measured.items())
         duration_ms = round((time.monotonic() - started) * 1000, 2)
         response.headers["x-request-id"] = request_id
         if (request.url.path.startswith("/auth/") or session_cookie_name() in request.cookies

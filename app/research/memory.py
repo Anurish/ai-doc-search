@@ -10,6 +10,7 @@ from langchain_core.messages import HumanMessage, trim_messages
 from langgraph.store.postgres.aio import AsyncPostgresStore
 from sqlalchemy import select, text
 
+from app.core.timing import timed
 from app.embeddings.providers import LocalEmbeddingProvider
 from app.models.conversations import Message
 
@@ -103,6 +104,7 @@ def select_history(rows: Sequence[Message], question: str, semantic_ids: Sequenc
     )]
 
 
+@timed("memory")
 async def conversation_context(
     session, conversation, document_ids, question, settings, *, use_semantic=True, on_semantic_lookup=None,
 ):

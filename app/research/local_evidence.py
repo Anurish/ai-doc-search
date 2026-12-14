@@ -5,6 +5,7 @@ from datetime import date
 from math import sqrt
 from typing import Protocol
 
+from app.core.timing import timed
 from app.api.routes.retrieval import Source
 
 
@@ -126,6 +127,7 @@ def _context_window(candidates: list[tuple[Source, str | None, str]], index: int
     return sorted(indices)
 
 
+@timed("evidence")
 async def select_local_evidence(
     question: str,
     sources: list[Source],
@@ -164,8 +166,8 @@ async def select_local_evidence(
             # the query-window score, but must not make every neighboring rule
             # under a broad heading appear semantically related.
             passage_texts = [sentence for _, _, sentence in candidates]
-            vectors = await embedder.embed(passage_texts, query=False)
-            context_vectors = await embedder.embed(context_texts, query=False)
+            encoded = await embedder.embed(passage_texts + context_texts, query=False)
+            vectors, context_vectors = encoded[:len(candidates)], encoded[len(candidates):]
             if query_vectors and len(vectors) == len(candidates) and len(context_vectors) == len(candidates):
                 question_vector = query_vectors[0]
                 embedding_used = True

@@ -18,8 +18,9 @@ from app.api.schemas import (
     MessageResponse, ResearchApprovalResponse,
 )
 from app.api.routes.retrieval import (
-    Scope, Search, Source, filter_document_versions, scoped_documents, search_documents, source, validate_citation_sources,
+    Scope, Search, Source, filter_document_versions, scoped_documents, search_documents, search_authorized, source, validate_citation_sources,
 )
+from app.core.timing import timings
 from app.core.config import get_settings
 from app.core.database import get_db_session
 from app.embeddings.providers import LocalEmbeddingProvider
@@ -268,15 +269,15 @@ async def plan_automatic_research(
     documents = await scoped_documents(scope, organization_id, workspace_id, user, session)
     if set(documents) != set(scope.document_ids):
         raise HTTPException(403, "Selected document scope changed")
-    retrieved = await search_documents(
+    retrieved = await search_authorized(
         organization_id, workspace_id,
         Search(document_ids=scope.document_ids, query=request.question[:1000], strategy="hybrid", limit=request.limit,
                as_of=request.effective_on),
-        user, session,
+        user, session, documents,
     ) if scope.document_ids else []
     from app.indexing.hybrid import BGE
     local = await select_local_evidence(
-        request.question, retrieved, LocalEmbeddingProvider(model_name=BGE), comparison=temporal.comparison,
+        request.question, retrieved, LocalEmbeddingProvider(model_name=BGE, scope=(workspace_id, user.id)), comparison=temporal.comparison,
     )
     overlap = temporal.day is not None and overlapping_policy_sources(retrieved)
     sufficient = local.sufficient and not overlap
@@ -576,7 +577,7 @@ async def chat(
                 fallback_sources = [Source.model_validate(item) for item in evidence.values()]
             from app.indexing.hybrid import BGE
             local_evidence = await select_local_evidence(
-                question, fallback_sources, LocalEmbeddingProvider(model_name=BGE), comparison=temporal.comparison,
+                question, fallback_sources, LocalEmbeddingProvider(model_name=BGE, scope=(workspace_id, user.id)), comparison=temporal.comparison,
             )
             sources = local_evidence.sources
             paragraphs = [render_local_findings(local_evidence, effective_on=temporal.day)] if local_evidence.findings else []
@@ -625,10 +626,13 @@ async def chat(
                 DocumentChunk.id.in_(request.planned_source_ids),
                 DocumentChunk.document_id.in_(authorized_documents),
             )) if request.planned_source_ids else []
-            chunks = list(chunk_rows)
-            if {item.id for item in chunks} != set(request.planned_source_ids):
+            chunks = {chunk.id: chunk for chunk in chunk_rows}
+            if set(chunks) != set(request.planned_source_ids):
                 raise HTTPException(403, "Planned evidence is outside the selected document scope")
-            retrieved_sources = [source(authorized_documents[chunk.document_id], chunk) for chunk in chunks]
+            retrieved_sources = [
+                source(authorized_documents[chunks[key].document_id], chunks[key])
+                for key in dict.fromkeys(request.planned_source_ids)
+            ]
         else:
             retrieved_sources = await search_documents(
                 organization_id, workspace_id,
@@ -638,7 +642,7 @@ async def chat(
             ) if scope.document_ids else []
         from app.indexing.hybrid import BGE
         local_evidence = await select_local_evidence(
-            question, retrieved_sources, LocalEmbeddingProvider(model_name=BGE), comparison=temporal.comparison,
+            question, retrieved_sources, LocalEmbeddingProvider(model_name=BGE, scope=(workspace_id, user.id)), comparison=temporal.comparison,
         )
         sources = local_evidence.sources
         content = render_local_findings(local_evidence, effective_on=temporal.day)
@@ -730,7 +734,7 @@ async def chat(
         outcome=completion, provider_calls=calls,
         reported_tokens=observed.get("reported_tokens") if observed["usage_reports"] else None,
         usage_reports=observed["usage_reports"],
-        latency_ms=round((monotonic() - http_request.state.started) * 1000),
+        stage_ms=timings(), latency_ms=round((monotonic() - http_request.state.started) * 1000),
         retrieval=list(dict.fromkeys(
             event["label"].removesuffix("_search") for event in events
             if event["label"] in {"hybrid_search", "semantic_search", "keyword_search", "temporal_search", "graph_search"}

@@ -1,9 +1,14 @@
 import asyncio
+from collections import OrderedDict
+from hashlib import sha256
+from time import monotonic
+from uuid import UUID
 from importlib.metadata import PackageNotFoundError, version
 from math import isfinite
 from threading import Lock
 from typing import Protocol
 
+from app.core.timing import measure
 from app.core.config import get_settings
 
 
@@ -19,8 +24,17 @@ _loaded_model = None
 _loaded_identity = None
 
 
+# Process-local vectors only. No queries, excerpts, permissions or search results.
+# Cap memory at ~25 MiB for 384-dimensional BGE Python floats.
+_vectors: OrderedDict[tuple, tuple[float, tuple[float, ...]]] = OrderedDict()
+_cache_lock = Lock()
+_MAX_VECTORS = 2048
+_TTL = 900
+
+
 class LocalEmbeddingProvider:
-    def __init__(self, model_name: str | None = None) -> None:
+    def __init__(self, model_name: str | None = None, *, scope: tuple[UUID, UUID] | None = None) -> None:
+        self.scope = scope
         settings = get_settings()
         self.enabled = bool(model_name or settings.embedding_model)
         self.name = model_name or settings.embedding_model
@@ -62,7 +76,32 @@ class LocalEmbeddingProvider:
     async def embed(self, texts: list[str], *, query: bool = False) -> list[list[float]]:
         if not texts or not self.enabled:
             return []
-        return await asyncio.to_thread(self._encode, texts, query)
+        with measure("query_embedding" if query else "passage_embedding"):
+            if self.scope is None:
+                return await asyncio.to_thread(self._encode, texts, query)
+            return await asyncio.to_thread(self._cached_encode, texts, query)
+
+    def _cached_encode(self, texts: list[str], query: bool) -> list[list[float]]:
+        # Serialize cache misses alongside the single local encoder, off the event loop.
+        with _cache_lock:
+            keys = [(self.scope, self.model, self.cache_dir, query, sha256(t.encode()).digest()) for t in texts]
+            hits = {}
+            now = monotonic()
+            for key in keys:
+                cached = _vectors.get(key)
+                if cached and cached[0] > now:
+                    hits[key] = cached[1]
+                    _vectors.move_to_end(key)
+            missing = {key: t for key, t in zip(keys, texts, strict=True) if key not in hits}
+            if missing:
+                vectors = self._encode(list(missing.values()), query)
+                for key, vector in zip(missing, vectors, strict=True):
+                    hits[key] = tuple(vector)
+                    _vectors[key] = (monotonic() + _TTL, hits[key])
+                    _vectors.move_to_end(key)
+                while len(_vectors) > _MAX_VECTORS:
+                    _vectors.popitem(last=False)
+            return [list(hits[key]) for key in keys]
 
 
 class FixedEmbeddingProvider:

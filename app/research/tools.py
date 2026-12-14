@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
+from app.core.timing import timed
 from app.api.routes.retrieval import Scope, Search, Section, filter_document_versions, scoped_documents
 from app.api.routes.retrieval import search_documents, section_sources
 from app.api.routes.graph import GraphArguments, GraphSearch, graph_search
@@ -274,6 +275,7 @@ def build_tools(organization, workspace, user, session, document_ids, *, allow_i
     return tools
 
 
+@timed("tool")
 async def invoke_tool(tool: StructuredTool, arguments: dict):
     try:
         return await tool.ainvoke(arguments)
@@ -285,4 +287,3 @@ async def invoke_tool(tool: StructuredTool, arguments: dict):
         return {"error": "Arguments do not match the tool schema"}
     except ValueError as exc:
         return {"error": str(exc)}
-

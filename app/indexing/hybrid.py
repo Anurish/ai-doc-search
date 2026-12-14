@@ -7,6 +7,7 @@ from uuid import UUID
 
 import httpx
 
+from app.core.timing import measure, timed
 from app.core.config import get_settings
 from app.embeddings.providers import LocalEmbeddingProvider
 from app.models.documents import Document, DocumentChunk
@@ -124,6 +125,7 @@ async def delete_chunks(workspace: UUID, owner: UUID, document: UUID) -> None:
             response.raise_for_status()
 
 
+@timed("retrieval")
 async def query_points(
     workspace: UUID,
     owner: UUID,
@@ -144,11 +146,24 @@ async def query_points(
         must.append({"key": "section_name", "match": {"value": section}})
     filter_ = {"must": must}
     legs = []
-    if strategy != "keyword":
-        vector, = await dense_provider().embed([text], query=True)
-        legs.append({"using": "dense", "query": vector})
-    if strategy != "semantic":
-        sparse, = await asyncio.to_thread(sparse_vectors, [text], query=True)
+    async def dense():
+        with measure("dense_query"):
+            provider = LocalEmbeddingProvider(model_name=BGE, scope=(workspace, owner))
+            return await provider.embed([text], query=True)
+
+    async def keywords():
+        with measure("sparse_query"):
+            return await asyncio.to_thread(sparse_vectors, [text], query=True)
+
+    if strategy == "hybrid":
+        vectors, terms = await asyncio.gather(dense(), keywords())
+    else:
+        vectors = await dense() if strategy == "semantic" else []
+        terms = await keywords() if strategy == "keyword" else []
+    if vectors:
+        legs.append({"using": "dense", "query": vectors[0]})
+    if terms:
+        sparse = terms[0]
         if sparse["indices"]:
             legs.append({"using": "bm25", "query": sparse})
     if not legs:
@@ -164,10 +179,11 @@ async def query_points(
     else:
         query = legs[0]
     async with client() as qdrant:
-        response = await qdrant.post(
-            f"/collections/{collection(workspace, owner)}/points/query",
-            json={**query, "filter": filter_, "limit": limit},
-        )
+        with measure("qdrant_query"):
+            response = await qdrant.post(
+                f"/collections/{collection(workspace, owner)}/points/query",
+                json={**query, "filter": filter_, "limit": limit},
+            )
         if response.status_code == 404:
             return []
         response.raise_for_status()

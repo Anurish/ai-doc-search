@@ -1,9 +1,10 @@
-﻿from typing import Literal
+from typing import Literal
 
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_groq import ChatGroq
 from langchain_openai import ChatOpenAI
 
+from app.core.timing import timed
 from app.core.config import Settings
 
 
@@ -20,6 +21,7 @@ def configured_providers(settings: Settings) -> list[str]:
     ]
 
 
+@timed("provider_setup")
 def provider_model(settings: Settings, provider: Literal["groq", "gemini", "openai"]):
     if provider == "groq":
         return ChatGroq(
@@ -36,4 +38,3 @@ def provider_model(settings: Settings, provider: Literal["groq", "gemini", "open
         model=settings.gemini_model, api_key=settings.gemini_api_key, vertexai=False,
         temperature=0, max_output_tokens=2400, max_retries=0, timeout=settings.research_timeout,
     )
-
