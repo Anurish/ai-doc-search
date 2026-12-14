@@ -33,7 +33,7 @@ from app.research.approval import (
 )
 from app.research.checkpoints import research_checkpointer
 from app.research.graph import calculation_sources, run_research
-from app.research.memory import conversation_context, forget_semantic_memory
+from app.research.memory import cited_passages, conversation_context, forget_semantic_memory
 from app.research.local_evidence import covers_objectives, render_local_findings, select_local_evidence
 from app.research.provider_policy import PrivateProviderPayload, protect_provider_payload
 from app.research.providers import configured_providers, provider_model
@@ -556,12 +556,15 @@ async def chat(
             if provider in ("groq", "openai")
             else model.bind(response_mime_type="application/json")
         )
+        async def refresh_citations():
+            return await cited_passages(session, conversation, document_ids, await authorize(), temporal)
+
         async with research_checkpointer(settings) as checkpointer:
             result = await run_research(
                 question, model, tools, authorize, settings, effective_on=request.effective_on,
                 json_actions=provider in settings.research_json_providers.split(","),
                 checkpointer=checkpointer, thread_id=thread_id, final_model=final_model,
-                history=history,
+                history=history, refresh_citations=refresh_citations if history else None,
                 provider_observer=lambda *args: record_attempt(settings, provider, *args),
                 trace_event=lambda event: trace_event({"event": "research_step", **event}),
             )

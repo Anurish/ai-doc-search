@@ -31,6 +31,19 @@ class SearchArguments(BaseModel):
     section: str | None = Field(default=None, max_length=255)
 
 
+class ResearchSearch(SearchArguments):
+    """Planning fields consumed by the agent before invoking the scoped search."""
+
+    objectives: list[str] = Field(default_factory=list, max_length=3, description=(
+        "Additional independent evidence queries, one per missing requirement. "
+        "Search the primary objective in query. Omit duplicates."
+    ))
+    continuation: str | None = Field(default=None, max_length=320, description=(
+        "Only for an explicit edit to the preceding scenario, quote the current edit verbatim "
+        "to refresh earlier citations and resolve unchanged inputs."
+    ))
+
+
 class SectionArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -287,8 +300,8 @@ def build_tools(organization, workspace, user, session, document_ids, *, allow_i
         ),
         StructuredTool.from_function(
             coroutine=calculator, name="calculator", args_schema=CalculationArguments,
-            description="Calculate with decimal operands. Cite a retrieved source ID, exact user excerpt, "
-            "previous calculation ID or explicit mathematical constant for each operand.",
+            description="Calculate with decimals. For source use source_id. For user quote the exact phrase including units. "
+            "For calculation use calculation-1 etc. Constants only 0, 1 or 100.",
         ),
     ]
     if allow_inference and get_settings().research_graph_inference_enabled:

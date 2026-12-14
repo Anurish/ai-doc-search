@@ -136,3 +136,44 @@ async def conversation_context(
         if older_ids:
             rows.extend(await session.scalars(scoped.where(Message.id.in_(older_ids))))
     return select_history(rows, question, semantic_ids)
+
+
+async def cited_passages(session, conversation, selection, documents, temporal):
+    """Re-read current chunks using prior citation IDs only as retrieval hints."""
+    from app.api.routes.retrieval import source
+    from app.document_policy import PolicyMetadata
+    from app.models.conversations import Citation
+    from app.models.documents import DocumentChunk
+
+    if not documents:
+        return []
+    boundary = conversation.memory_after
+    rows = await session.scalars(
+        select(DocumentChunk)
+        .join(Citation, Citation.chunk_id == DocumentChunk.id)
+        .join(Message, Message.id == Citation.message_id)
+        .where(
+            Message.conversation_id == conversation.id, Message.role == "assistant",
+            Message.document_ids.contains(selection), Message.document_ids.contained_by(selection),
+            Message.position > (boundary if boundary is not None else -1),
+            Citation.document_id == DocumentChunk.document_id,
+            DocumentChunk.document_id.in_(documents),
+        ).order_by(Message.position.desc(), Citation.created_at).limit(40)
+        .execution_options(populate_existing=True)
+    )
+    refreshed = {}
+    for chunk in rows:
+        doc = documents[chunk.document_id]
+        metadata = PolicyMetadata.model_validate(doc.policy_metadata or {})
+        if temporal.today and not temporal.comparison and (
+            metadata.valid_from or metadata.valid_to or metadata.status in {"draft", "withdrawn", "superseded"}
+        ) and not metadata.effective_on(temporal.today):
+            continue
+        if not temporal.applies(metadata):
+            continue
+        refreshed[chunk.id] = source(doc, chunk).model_dump(
+            mode="json", exclude={"policy_metadata": {"supersedes_id"}},
+        )
+        if len(refreshed) >= 8:
+            break
+    return list(refreshed.values())
