@@ -32,7 +32,7 @@ from app.models.platform import AuditLog
 from app.research.approval import (
     consume_approval, issue_approval, limit_research_requests, submission, verify_submission,
 )
-from app.research.checkpoints import research_checkpointer
+from app.research.checkpoints import delete_research_checkpoints, research_checkpointer
 from app.research.graph import calculation_sources, recovered_arithmetic, run_research
 from app.research.memory import cited_passages, conversation_context, forget_semantic_memory
 from app.research.local_evidence import (
@@ -347,12 +347,9 @@ async def delete_conversation(
     conversation = await require_conversation(
         organization_id, workspace_id, conversation_id, user, session, lock=True,
     )
-    await forget_semantic_memory(session, conversation, get_settings())
+    await forget_semantic_memory(session, conversation)
     prefix = f"{user.id}:{workspace_id}:{conversation_id}:"
-    for table in ("checkpoint_writes", "checkpoint_blobs", "checkpoints"):
-        if await session.scalar(text("SELECT to_regclass(:name) IS NOT NULL"), {"name": table}):
-            await session.execute(text(f"DELETE FROM {table} WHERE starts_with(thread_id, :prefix)"),
-                                  {"prefix": prefix})
+    await delete_research_checkpoints(session, prefix)
     await session.execute(delete(AuditLog).where(
         AuditLog.organization_id == organization_id, AuditLog.workspace_id == workspace_id,
         AuditLog.user_id == user.id, AuditLog.resource_type == "conversation",
@@ -377,7 +374,7 @@ async def forget_memory(
     conversation.memory_after = await session.scalar(
         select(func.max(Message.position)).where(Message.conversation_id == conversation_id),
     )
-    await forget_semantic_memory(session, conversation, get_settings())
+    await forget_semantic_memory(session, conversation)
     await session.commit()
 
 

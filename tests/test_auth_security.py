@@ -5,7 +5,7 @@ import jwt
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.security import decode_access_token, verify_password
 from app.main import app
 
@@ -51,10 +51,8 @@ def test_token_signed_with_untrusted_key_is_rejected():
 
 
 def test_browser_session_rotation_expiration_logout_and_csrf(monkeypatch):
-    from app.core.middleware import auth_attempts
     from app.core.sessions import get_session_store, session_cookie_name, session_key
 
-    auth_attempts.clear()
     origin = get_settings().cors_origins.split(",")[0].strip()
     trusted = {"Origin": origin}
     foreign = {"Origin": "https://untrusted.example"}
@@ -80,6 +78,13 @@ def test_browser_session_rotation_expiration_logout_and_csrf(monkeypatch):
         assert client.post("/organizations", json=organization).status_code == 403
         assert client.post("/organizations", json=organization, headers=foreign).status_code == 403
         assert client.post("/organizations", json=organization, headers=trusted).status_code == 201
+
+        assert client.post("/auth/session/refresh", headers=foreign).status_code == 403
+        assert client.post("/auth/session/refresh", headers=trusted).status_code == 204
+        refreshed = client.cookies[cookie_name]
+        assert refreshed != original
+        assert not store.exists(session_key(original))
+        assert client.get("/auth/me").status_code == 200
 
         assert client.post("/auth/session", json=credentials, headers=trusted).status_code == 200
         replaced = client.cookies[cookie_name]
@@ -108,4 +113,66 @@ def test_browser_session_rotation_expiration_logout_and_csrf(monkeypatch):
         assert client.get("/auth/me").status_code == 200
         assert client.post("/auth/logout", headers=trusted).status_code == 204
 
-    auth_attempts.clear()
+
+def test_password_recovery_rate_limit_uses_normalized_account(monkeypatch):
+    monkeypatch.setattr(get_settings(), "smtp_host", "synthetic-mailbox.invalid")
+    email = f"recovery-{uuid4().hex}@example.com"
+    with TestClient(app) as client:
+        for _ in range(5):
+            assert client.post("/auth/password/forgot", json={"email": email}).status_code == 202
+        blocked = client.post("/auth/password/forgot", json={"email": email.upper()})
+        assert blocked.status_code == 429
+        assert 0 < int(blocked.headers["retry-after"]) <= 900
+        assert email not in blocked.text
+
+
+def test_login_and_signup_throttling_and_bearer_logout(monkeypatch):
+    monkeypatch.setattr(get_settings(), "smtp_host", "")
+    email = f"throttle-{uuid4().hex}@example.com"
+    credentials = {"email": email, "password": "synthetic-test-password"}
+    with TestClient(app) as client:
+        assert client.post("/auth/register", json={**credentials, "display_name": "Synthetic"}).status_code == 201
+        for _ in range(4):
+            assert client.post("/auth/register", json={**credentials, "display_name": "Synthetic"}).status_code == 409
+        assert client.post("/auth/register", json={**credentials, "display_name": "Synthetic"}).status_code == 429
+        token = client.post("/auth/login", json=credentials).json()["access_token"]
+        bearer = {"Authorization": f"Bearer {token}"}
+        assert client.get("/auth/me", headers=bearer).status_code == 200
+        assert client.post("/auth/logout", headers=bearer).status_code == 204
+        assert client.get("/auth/me", headers=bearer).status_code == 401
+        for _ in range(11):
+            assert client.post("/auth/login", json={**credentials, "password": "invalid"}).status_code == 401
+        assert client.post("/auth/login", json=credentials).status_code == 429
+
+
+def test_production_requires_random_signing_material_https_and_encrypted_email():
+    from pydantic import ValidationError
+
+    settings = {
+        "_env_file": None,
+        "environment": "production",
+        "POSTGRES_DB": "synthetic",
+        "POSTGRES_USER": "synthetic",
+        "POSTGRES_PASSWORD": "synthetic",
+        "RUSTFS_ACCESS_KEY": "synthetic",
+        "RUSTFS_SECRET_KEY": "synthetic",
+        "QDRANT_API_KEY": "synthetic",
+        "REDIS_PASSWORD": "synthetic",
+        "JWT_SECRET": uuid4().hex + uuid4().hex,
+        "auth_web_origin": "https://documind.example.com",
+        "cors_origins": "https://documind.example.com",
+        "google_redirect_uri": "",
+        "smtp_host": "smtp.example.com",
+        "smtp_from": "accounts@example.com",
+        "smtp_username": "",
+        "smtp_password": None,
+    }
+    assert not Settings(**settings).google_enabled
+    for changes in (
+        {"JWT_SECRET": "weak-key"},
+        {"cors_origins": "http://documind.example.com", "auth_web_origin": "http://documind.example.com"},
+        {"smtp_host": ""},
+        {"smtp_security": "none"},
+    ):
+        with pytest.raises(ValidationError):
+            Settings(**(settings | changes))

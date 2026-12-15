@@ -10,6 +10,7 @@ import { Icon, Library } from "./library";
 import "./studio.css";
 const Graph = dynamic(() => import("./graph"), { loading: () => <p role="status">Loading graph…</p> });
 import { useAuth } from "@/lib/auth";
+import Link from "next/link";
 import type {
   ChatMessage,
   Conversation,
@@ -825,7 +826,7 @@ export default function WorkspacePage() {
         </div>
         <div className="sidebarUser">
           <span className="avatar">{user?.display_name?.[0]?.toUpperCase() ?? "U"}</span>
-          <div><strong>{user?.display_name}</strong><small>{user?.email}</small></div>
+          <div><strong>{user?.display_name}</strong><small>{user?.email}</small><Link href="/account">Account settings</Link></div>
           <button disabled={sending || busy} onClick={() => {
             logout().then(() => router.replace("/login")).catch(() => {
               setError("Unable to sign out. Try again.");

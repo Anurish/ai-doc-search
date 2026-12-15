@@ -78,7 +78,9 @@ async def list_workspaces(
     await require_org_member(organization_id, user, session)
     workspaces = await session.scalars(
         select(Workspace)
-        .where(Workspace.organization_id == organization_id)
+        .join(WorkspaceMember, WorkspaceMember.workspace_id == Workspace.id)
+        .where(Workspace.organization_id == organization_id, Workspace.is_active.is_(True),
+               WorkspaceMember.user_id == user.id)
         .order_by(Workspace.created_at)
     )
     return list(workspaces)

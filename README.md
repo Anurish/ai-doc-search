@@ -31,7 +31,7 @@ Open [the app](http://localhost:3000/app), register, create an organization and 
 
 To enable cloud research, set `RESEARCH_CLOUD_ENABLED=true` and configure the selected provider's `GROQ_API_KEY`, `GEMINI_API_KEY`, or `OPENAI_API_KEY` in ignored `.env`. The current request must receive explicit approval for the provider and disclosed data. A provider failure can return authorized local evidence and may offer a new approval for another provider.
 
-[Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Agent and memory](docs/AGENT_MEMORY.md) · [Security](docs/SECURITY_AUDIT.md)
+[Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Agent and memory](docs/AGENT_MEMORY.md) · [Security](docs/SECURITY_AUDIT.md) · [Account authentication and setup](docs/authentication.md)
 
 ### System architecture
 

@@ -2,58 +2,48 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, useRef, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/lib/auth";
+import { AuthFeedback, AuthLayout, EmailField, errorMessage, GoogleButton, PasswordField } from "../auth-shared";
 
 export default function LoginPage() {
   const router = useRouter();
   const { login } = useAuth();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const submitting = useRef(false);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("google") === "failed") {
+      setError("Google sign-in did not finish. If you already have an account, sign in with your password and link Google from account settings.");
+    }
+  }, []);
 
-  async function submit(event: FormEvent) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current) return;
-    submitting.current = true;
+    if (loading) return;
+    const fields = new FormData(event.currentTarget);
     setError("");
     setLoading(true);
     try {
-      await login(email, password);
+      await login(String(fields.get("email")), String(fields.get("password")));
       router.replace("/app");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Unable to sign in");
-    } finally {
-      submitting.current = false;
+      setError(errorMessage(caught));
       setLoading(false);
     }
   }
 
   return (
-    <main className="authPage">
-      <section className="authVisual">
-        <div className="authBrand"><span className="brandMark">D</span><strong>DocuMind</strong></div>
-        <div className="authQuote">
-          <span>Document intelligence</span>
-          <h1>Turn every document into reliable insight.</h1>
-          <p>Search, compare, extract, and discuss your organization&apos;s knowledge securely.</p>
-        </div>
-      </section>
-      <section className="authPanel">
-        <div className="authCard">
-          <div><p className="eyebrow">Welcome back</p><h2>Sign in to your workspace</h2></div>
-          <form onSubmit={submit} className="authForm">
-            <label>Email<input name="email" autoComplete="username" type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@company.com" required /></label>
-            <label>Password<input name="password" autoComplete="current-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" required /></label>
-            {error && <div className="errorMessage" role="alert">{error}</div>}
-            <button className="primaryButton" type="submit" disabled={loading}>{loading ? "Signing in…" : "Sign in"}</button>
-          </form>
-          <p className="authSwitch">New to DocuMind? <Link href="/register">Create an account</Link></p>
-        </div>
-      </section>
-    </main>
+    <AuthLayout title="Sign in to DocuMind">
+      <GoogleButton onError={setError} disabled={loading} />
+      <form onSubmit={submit} className="authForm" aria-label="Email sign in">
+        <EmailField />
+        <PasswordField />
+        <div className="authFormLinks"><Link href="/forgot-password">Forgot password?</Link><Link href="/verify-email">Verify email</Link></div>
+        <AuthFeedback error={error} />
+        <button className="primaryButton" type="submit" disabled={loading}>{loading ? "Signing in…" : "Sign in"}</button>
+      </form>
+      <p className="authSwitch">New to DocuMind? <Link href="/register">Create an account</Link></p>
+    </AuthLayout>
   );
 }

@@ -8,7 +8,8 @@ test("register, sign in again, and open the document and chat views", async ({ p
   await page.goto("/register");
   await page.getByLabel("Full name").fill("DocuMind smoke test");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(password);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByLabel("Confirm password", { exact: true }).fill(password);
   const registration = page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/auth/register",
   );
@@ -22,7 +23,7 @@ test("register, sign in again, and open the document and chat views", async ({ p
   const signIn = page.getByRole("button", { name: "Sign in", exact: true });
   const loginForm = page.locator("form").filter({ has: signIn });
   await loginForm.getByLabel("Email").fill(email);
-  await loginForm.getByLabel("Password").fill(password);
+  await loginForm.getByLabel("Password", { exact: true }).fill(password);
   const login = page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/auth/session",
   );

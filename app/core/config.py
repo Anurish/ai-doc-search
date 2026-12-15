@@ -1,6 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from pydantic import BaseModel, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -28,6 +28,17 @@ class Settings(BaseSettings):
     postgres_port: int = Field(default=5433, validation_alias="POSTGRES_PORT")
     jwt_secret: str = Field(min_length=1, validation_alias="JWT_SECRET", repr=False)
     access_token_minutes: int = Field(default=60, gt=0, le=60)
+    session_max_hours: int = Field(default=24, ge=1, le=168)
+    auth_web_origin: str = ""
+    smtp_host: str = ""
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_from: str = ""
+    smtp_username: str = ""
+    smtp_password: SecretStr | None = None
+    smtp_security: str = Field(default="starttls", pattern=r"^(starttls|tls|none)$")
+    google_client_id: str = ""
+    google_client_secret: SecretStr | None = None
+    google_redirect_uri: str = ""
     rustfs_endpoint: str = Field(
         default="http://127.0.0.1:9000",
         validation_alias="RUSTFS_ENDPOINT",
@@ -78,13 +89,42 @@ class Settings(BaseSettings):
     def validate_production_auth(self):
         if self.chunk_overlap >= self.chunk_size:
             raise ValueError("Chunk overlap must be smaller than chunk size")
-        if self.environment.lower() == "production":
-            if len(self.jwt_secret.encode()) < 32:
-                raise ValueError("Production JWT signing requires at least 32 bytes")
-            origins = [origin.strip() for origin in self.cors_origins.split(",")]
-            if any(not origin.startswith("https://") or "*" in origin for origin in origins):
+        production = self.environment.lower() == "production"
+        origins = [origin.strip() for origin in self.cors_origins.split(",")]
+        if not self.auth_web_origin:
+            self.auth_web_origin = origins[0]
+        if self.auth_web_origin not in origins:
+            raise ValueError("AUTH_WEB_ORIGIN must be a configured browser origin")
+        for value in [*origins, *([self.google_redirect_uri] if self.google_redirect_uri else [])]:
+            url = urlsplit(value)
+            if (not url.hostname or url.username or url.password or url.query or url.fragment
+                    or "*" in value or (url.scheme != "https" and (
+                        production or url.scheme != "http" or url.hostname not in {"localhost", "127.0.0.1"}
+                    ))):
                 raise ValueError("Production CORS requires explicit HTTPS origins")
+            expected_path = "/auth/google/callback" if value == self.google_redirect_uri else ""
+            if url.path != expected_path:
+                raise ValueError("Configure an exact origin or Google callback URL")
+        if bool(self.smtp_username) != bool(self.smtp_password and self.smtp_password.get_secret_value()):
+            raise ValueError("Configure both SMTP username and password")
+        if self.smtp_host and (not self.smtp_from or "\n" in self.smtp_from or "\r" in self.smtp_from):
+            raise ValueError("Configure a valid SMTP sender")
+        if production:
+            if (len(self.jwt_secret.encode()) < 32 or len(set(self.jwt_secret)) < 12
+                    or self.jwt_secret.lower().startswith(("replace", "change", "example"))):
+                raise ValueError("Production requires a randomly generated JWT signing secret")
+            if not self.smtp_host or self.smtp_security == "none":
+                raise ValueError("Production requires encrypted SMTP for verification and recovery")
         return self
+
+    @property
+    def google_enabled(self) -> bool:
+        return bool(self.google_client_id.endswith(".apps.googleusercontent.com")
+                    and not self.google_client_id.startswith("replace-")
+                    and self.google_client_secret
+                    and self.google_client_secret.get_secret_value()
+                    and not self.google_client_secret.get_secret_value().startswith("replace-")
+                    and self.google_redirect_uri)
 
     @property
     def redis_url(self) -> str:

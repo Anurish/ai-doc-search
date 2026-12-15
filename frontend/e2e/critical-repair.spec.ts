@@ -51,7 +51,9 @@ test("real UI: Local Search and Groq agent research use current selected evidenc
   await page.goto("/register");
   await page.getByLabel("Full name").fill("DocuMind temporary browser evaluation");
   await page.getByLabel("Email").fill(`critical-repair-${id}@example.com`);
-  await page.getByLabel("Password").fill(`${randomUUID()}Aa1!`);
+  const password = `${randomUUID()}Aa1!`;
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByLabel("Confirm password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/app$/);
   await expect(page.getByRole("navigation", { name: "Workspace navigation" })).toBeVisible();

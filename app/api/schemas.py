@@ -2,20 +2,69 @@ from typing import Literal
 from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
+from typing import Annotated
 
 from app.document_policy import PolicyMetadata
 
 
+DisplayName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+NewPassword = Annotated[str, Field(min_length=12, max_length=128)]
+CurrentPassword = Annotated[str, Field(min_length=1, max_length=128)]
+EmailToken = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{43}$")]
+
+
 class RegisterRequest(BaseModel):
     email: EmailStr
-    display_name: str = Field(min_length=1, max_length=100)
-    password: str = Field(min_length=12, max_length=128)
+    display_name: DisplayName
+    password: NewPassword
 
 
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=1, max_length=128)
+    password: CurrentPassword
+
+
+class EmailRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordProof(BaseModel):
+    password: CurrentPassword
+
+
+class VerifyEmailRequest(BaseModel):
+    token: EmailToken
+    password: CurrentPassword | None = None
+
+
+class ResetPasswordRequest(BaseModel):
+    token: EmailToken
+    password: NewPassword
+
+
+class ChangePasswordRequest(PasswordProof):
+    new_password: NewPassword
+
+
+class ProfileUpdate(BaseModel):
+    display_name: DisplayName
+
+
+class DeleteAccountRequest(BaseModel):
+    confirmation: Literal["DELETE"]
+    password: CurrentPassword | None = None
+    token: EmailToken | None = None
+
+
+class AuthenticationOptions(BaseModel):
+    email_verification: bool
+    google: bool
+    session_minutes: int
+
+
+class GoogleAuthorization(BaseModel):
+    authorization_url: str
 
 
 class TokenResponse(BaseModel):
@@ -31,6 +80,9 @@ class UserResponse(BaseModel):
     display_name: str
     is_active: bool
     created_at: datetime
+    email_verified_at: datetime | None = None
+    has_password: bool = True
+    google_linked: bool = False
 
 
 class OrganizationCreate(BaseModel):

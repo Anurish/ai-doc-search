@@ -19,7 +19,7 @@ dependencies = [
     "langgraph-checkpoint-postgres==3.2.1",
     "psycopg[binary]==3.3.10",
     "pydantic-settings==2.11.0",
-    "PyJWT==2.15.0",
+    "PyJWT[crypto]==2.15.0",
     "python-multipart==0.0.31",
     "pypdf==6.21.4",
     "python-docx==1.2.0",

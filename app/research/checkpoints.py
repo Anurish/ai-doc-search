@@ -1,4 +1,5 @@
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from sqlalchemy import text
 
 from app.core.config import Settings
 
@@ -40,4 +41,11 @@ async def initialize_research_checkpoints(settings: Settings):
             await saver.setup()
         finally:
             await saver.conn.execute("SELECT pg_advisory_unlock(431982721)")
+
+
+async def delete_research_checkpoints(session, prefix: str) -> None:
+    for table in ("checkpoint_writes", "checkpoint_blobs", "checkpoints"):
+        if await session.scalar(text("SELECT to_regclass(:name) IS NOT NULL"), {"name": table}):
+            await session.execute(text(f"DELETE FROM {table} WHERE starts_with(thread_id, :prefix)"),
+                                  {"prefix": prefix})
 

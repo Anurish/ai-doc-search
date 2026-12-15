@@ -5,7 +5,9 @@ export async function setup(page: Page) {
   await page.goto("/register");
   await page.getByLabel("Full name").fill("Phase 7 synthetic reader");
   await page.getByLabel("Email").fill(`phase7-${randomUUID()}@example.com`);
-  await page.getByLabel("Password").fill(randomUUID());
+  const password = randomUUID();
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByLabel("Confirm password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/app$/, { timeout: 15_000 });
   await page.getByPlaceholder("Organization name").fill("Phase 7 verification");

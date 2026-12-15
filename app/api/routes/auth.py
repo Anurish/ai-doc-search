@@ -1,104 +1,350 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert
-from starlette.concurrency import run_in_threadpool
-from sqlalchemy.ext.asyncio import AsyncSession
+from datetime import UTC, datetime
 
-from app.api.dependencies import get_current_user
-from app.api.schemas import LoginRequest, RegisterRequest, TokenResponse, UserResponse
-from app.core.database import get_db_session
-from app.core.security import (
-    create_access_token,
-    dummy_password_hash,
-    hash_password,
-    verify_password,
+import jwt
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from fastapi.responses import RedirectResponse
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
+
+from app.api.dependencies import bearer_scheme, get_current_user
+from app.api.schemas import (
+    AuthenticationOptions, ChangePasswordRequest, DeleteAccountRequest, EmailRequest,
+    GoogleAuthorization, LoginRequest, PasswordProof, ProfileUpdate, RegisterRequest, ResetPasswordRequest, TokenResponse,
+    UserResponse, VerifyEmailRequest,
 )
-from app.core.sessions import end_session, issue_session, require_trusted_origin
-from app.models.identity import User
+from app.core.account_email import lock_email_challenge, queue_email, require_email_delivery
+from app.core.account_management import provision_personal_workspace, remove_account
+from app.core.auth_limits import limit_auth
+from app.core.config import get_settings
+from app.core.database import get_db_session
+from app.core.google_auth import consume_google, exchange_google_code, start_google, state_cookie_name
+from app.core.security import access_claims, create_access_token, dummy_password_hash, hash_password, verify_password
+from app.core.sessions import (
+    browser_session_key, clear_session_cookie, end_session, issue_session, read_session, refresh_session, require_trusted_origin,
+    revoke_bearer, session_claims,
+)
+from app.models.identity import EmailChallenge, User
 from app.models.platform import AuditLog
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
+trusted_origin = [Depends(require_trusted_origin)]
 
 
-@router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+def verify_browser_origin(request: Request) -> None:
+    # JSON API clients can operate without Origin. Browser writes must come from a trusted origin.
+    if "origin" in request.headers or "sec-fetch-site" in request.headers:
+        require_trusted_origin(request)
+
+
+@router.get("/options", response_model=AuthenticationOptions)
+async def authentication_options() -> AuthenticationOptions:
+    settings = get_settings()
+    return AuthenticationOptions(email_verification=bool(settings.smtp_host), google=settings.google_enabled,
+                                 session_minutes=settings.access_token_minutes)
+
+
+@router.post("/register", response_model=UserResponse | None, status_code=201,
+             dependencies=[Depends(verify_browser_origin)])
 async def register(
-    request: RegisterRequest,
+    payload: RegisterRequest, request: Request, response: Response, tasks: BackgroundTasks,
     session: AsyncSession = Depends(get_db_session),
-) -> User:
-    email = str(request.email).lower()
-    password_hash = await run_in_threadpool(hash_password, request.password)
+) -> User | None:
+    email = str(payload.email).lower()
+    await limit_auth(request, "register", email)
+    password_hash = await run_in_threadpool(hash_password, payload.password)
+    must_verify = bool(get_settings().smtp_host)
     user = await session.scalar(
-        insert(User)
-        .values(email=email, display_name=request.display_name, password_hash=password_hash)
-        .on_conflict_do_nothing(index_elements=[User.email])
-        .returning(User)
+        insert(User).values(email=email, display_name=payload.display_name, password_hash=password_hash,
+                            email_verification_required=must_verify)
+        .on_conflict_do_nothing(index_elements=[User.email]).returning(User)
     )
+    if user is not None:
+        session.add(AuditLog(action="auth.register", resource_type="user", resource_id=str(user.id), details={}))
+        if must_verify:
+            await queue_email(session, tasks, user, "verify")
+        await session.commit()
+    if must_verify:
+        response.status_code = 202
+        return None
     if user is None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Registration unavailable")
-    session.add(
-        AuditLog(
-            action="auth.register",
-            resource_type="user",
-            resource_id=str(user.id),
-            details={},
-        )
-    )
-    await session.commit()
+        raise HTTPException(409, "Registration unavailable")
     return user
 
 
-async def authenticate(request: LoginRequest, session: AsyncSession) -> User:
-    email = str(request.email).lower()
+async def password_matches(user: User | None, password: str) -> bool:
+    def check() -> bool:
+        stored_hash = user.password_hash if user and user.has_password else dummy_password_hash()
+        return verify_password(password, stored_hash)
+    matched = await run_in_threadpool(check)
+    return bool(user and user.has_password and matched)
+
+
+async def authenticate(payload: LoginRequest, request: Request, session: AsyncSession) -> User:
+    email = str(payload.email).lower()
+    await limit_auth(request, "login", email)
     user = await session.scalar(select(User).where(User.email == email))
-    def check_password() -> bool:
-        stored_hash = user.password_hash if user is not None else dummy_password_hash()
-        return verify_password(request.password, stored_hash)
-
-    password_matches = await run_in_threadpool(check_password)
-    if user is None or not user.is_active or not password_matches:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password",
-        )
-    session.add(
-        AuditLog(
-            user_id=user.id,
-            action="auth.login",
-            resource_type="user",
-            resource_id=str(user.id),
-            details={},
-        )
-    )
+    matched = await password_matches(user, payload.password)
+    if user is None or not user.is_active or not matched:
+        raise HTTPException(401, "Invalid email or password")
+    if not user.can_authenticate:
+        raise HTTPException(403, "Verify your email before signing in")
+    session.add(AuditLog(user_id=user.id, action="auth.login", resource_type="user",
+                         resource_id=str(user.id), details={}))
     await session.commit()
     return user
 
 
-@router.post("/login", response_model=TokenResponse)
-async def login(
-    request: LoginRequest,
-    session: AsyncSession = Depends(get_db_session),
-) -> TokenResponse:
-    user = await authenticate(request, session)
-    return TokenResponse(access_token=create_access_token(user.id))
+@router.post("/login", response_model=TokenResponse, dependencies=[Depends(verify_browser_origin)])
+async def login(payload: LoginRequest, request: Request,
+                session: AsyncSession = Depends(get_db_session)) -> TokenResponse:
+    user = await authenticate(payload, request, session)
+    return TokenResponse(access_token=create_access_token(user.id, user.auth_version))
 
 
-@router.post("/session", response_model=UserResponse, dependencies=[Depends(require_trusted_origin)])
+@router.post("/session", response_model=UserResponse, dependencies=trusted_origin)
 async def login_session(
-    credentials: LoginRequest,
-    request: Request,
-    response: Response,
+    payload: LoginRequest, request: Request, response: Response,
     session: AsyncSession = Depends(get_db_session),
 ) -> User:
-    user = await authenticate(credentials, session)
-    await issue_session(request, response, user.id)
+    user = await authenticate(payload, request, session)
+    await issue_session(request, response, user.id, user.auth_version)
     return user
 
 
-@router.post("/logout", status_code=204, dependencies=[Depends(require_trusted_origin)])
-async def logout_session(request: Request, response: Response) -> None:
+@router.post("/session/refresh", status_code=204, dependencies=trusted_origin)
+async def refresh(request: Request, response: Response, user: User = Depends(get_current_user)) -> None:
+    value = getattr(request.state, "browser_session", None)
+    if value is None:
+        raise HTTPException(401, "Browser session required")
+    await refresh_session(request, response, value)
+
+
+@router.post("/logout", status_code=204, dependencies=[Depends(verify_browser_origin)])
+async def logout_session(request: Request, response: Response, credentials=Depends(bearer_scheme)) -> None:
+    if not credentials or browser_session_key(request):
+        require_trusted_origin(request)
+    if credentials:
+        try:
+            _, _, expires = access_claims(credentials.credentials)
+        except (jwt.InvalidTokenError, TypeError, ValueError):
+            pass
+        else:
+            await revoke_bearer(credentials.credentials, expires)
     await end_session(request, response)
 
 
 @router.get("/me", response_model=UserResponse)
 async def current_user(user: User = Depends(get_current_user)) -> User:
     return user
+
+
+@router.put("/me", response_model=UserResponse, dependencies=trusted_origin)
+async def update_profile(
+    payload: ProfileUpdate, user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> User:
+    user.display_name = payload.display_name
+    await session.commit()
+    return user
+
+
+@router.post("/verification/resend", status_code=202, dependencies=[Depends(verify_browser_origin)])
+@router.post("/password/forgot", status_code=202, dependencies=[Depends(verify_browser_origin)])
+async def send_account_email(
+    payload: EmailRequest, request: Request, tasks: BackgroundTasks,
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    require_email_delivery()
+    email = str(payload.email).lower()
+    purpose = "verify" if request.url.path.endswith("/resend") else "reset"
+    await limit_auth(request, f"email-{purpose}", email)
+    user = await session.scalar(select(User).where(User.email == email).with_for_update())
+    eligible = (user.email_verified_at is None if purpose == "verify"
+                else user.has_password or user.email_verified_at is not None) if user else False
+    if user and user.is_active and eligible:
+        await queue_email(session, tasks, user, purpose)
+        await session.commit()
+
+
+@router.post("/verification/confirm", status_code=204, dependencies=[Depends(verify_browser_origin)])
+async def confirm_email(
+    payload: VerifyEmailRequest, request: Request, session: AsyncSession = Depends(get_db_session),
+) -> None:
+    await limit_auth(request, "verify")
+    user, challenge = await lock_email_challenge(session, payload.token, "verify")
+    if user.has_password:
+        valid = payload.password is not None and await password_matches(user, payload.password)
+    else:
+        value = await read_session(request)
+        valid = bool(value and session_claims(value)[:2] == (user.id, user.auth_version))
+    if not valid:
+        raise HTTPException(400, "Confirm the password used to register or restart Google sign-in")
+    user.email_verified_at = datetime.now(UTC)
+    await session.delete(challenge)
+    await session.commit()
+
+
+async def replace_password(session: AsyncSession, user: User, password: str) -> None:
+    user.password_hash = await run_in_threadpool(hash_password, password)
+    user.auth_version += 1
+    await session.execute(delete(EmailChallenge).where(EmailChallenge.user_id == user.id))
+    await session.commit()
+
+
+@router.post("/password/reset", status_code=204, dependencies=[Depends(verify_browser_origin)])
+async def reset_password(
+    payload: ResetPasswordRequest, request: Request, session: AsyncSession = Depends(get_db_session),
+) -> None:
+    await limit_auth(request, "reset")
+    user, _ = await lock_email_challenge(session, payload.token, "reset")
+    user.email_verified_at = datetime.now(UTC)
+    await replace_password(session, user, payload.password)
+
+
+@router.post("/password/change", status_code=204, dependencies=trusted_origin)
+async def change_password(
+    payload: ChangePasswordRequest, request: Request, response: Response,
+    user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db_session),
+) -> None:
+    await limit_auth(request, "reauthenticate", str(user.id))
+    version = user.auth_version
+    user = await session.get(User, user.id, with_for_update=True, populate_existing=True)
+    if (user is None or not user.can_authenticate or user.auth_version != version
+            or not await password_matches(user, payload.password)):
+        raise HTTPException(401, "Current password is incorrect or session has changed")
+    await replace_password(session, user, payload.new_password)
+    await issue_session(request, response, user.id, user.auth_version)
+
+
+@router.post("/account/deletion-email", status_code=202, dependencies=trusted_origin)
+async def request_deletion_email(
+    request: Request, tasks: BackgroundTasks, user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    await limit_auth(request, "email-delete", str(user.id))
+    user = await session.get(User, user.id, with_for_update=True, populate_existing=True)
+    if user is None or not user.can_authenticate or user.has_password or user.email_verified_at is None:
+        raise HTTPException(400, "Email confirmation is unavailable for this account")
+    await queue_email(session, tasks, user, "delete")
+    await session.commit()
+
+
+@router.post("/account/delete", status_code=204, dependencies=trusted_origin)
+async def delete_account(
+    payload: DeleteAccountRequest, request: Request, response: Response,
+    user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db_session),
+) -> None:
+    await limit_auth(request, "reauthenticate", str(user.id))
+    version = user.auth_version
+    locked = await session.get(User, user.id, with_for_update=True, populate_existing=True)
+    if locked is None or not locked.can_authenticate or locked.auth_version != version:
+        raise HTTPException(401, "Session has changed")
+    if locked.has_password:
+        if not payload.password or not await password_matches(locked, payload.password):
+            raise HTTPException(401, "Current password is incorrect")
+    elif payload.token:
+        await lock_email_challenge(session, payload.token, "delete", locked.id)
+    else:
+        raise HTTPException(400, "Request an email confirmation to delete your account")
+    await remove_account(session, locked)
+    clear_session_cookie(response)
+
+
+@router.post("/google/start", response_model=GoogleAuthorization, dependencies=trusted_origin)
+async def google_start(request: Request, response: Response) -> GoogleAuthorization:
+    require_google_origin(request)
+    await limit_auth(request, "google")
+    return GoogleAuthorization(authorization_url=await start_google(response))
+
+
+@router.post("/google/link", response_model=GoogleAuthorization, dependencies=trusted_origin)
+async def google_link(
+    payload: PasswordProof, request: Request, response: Response,
+    user: User = Depends(get_current_user),
+) -> GoogleAuthorization:
+    require_google_origin(request)
+    await limit_auth(request, "reauthenticate", str(user.id))
+    key = browser_session_key(request)
+    if not key or not getattr(request.state, "browser_session", None):
+        raise HTTPException(401, "Browser session required")
+    if user.google_linked:
+        raise HTTPException(409, "Google is already linked")
+    if not await password_matches(user, payload.password):
+        raise HTTPException(401, "Current password is incorrect")
+    return GoogleAuthorization(authorization_url=await start_google(response, key))
+
+
+def require_google_origin(request: Request) -> None:
+    settings = get_settings()
+    if request.headers.get("origin") != settings.auth_web_origin:
+        raise HTTPException(400, f"Open {settings.auth_web_origin} to continue with Google")
+
+
+@router.get("/google/callback", include_in_schema=False)
+async def google_callback(
+    request: Request, tasks: BackgroundTasks, state: str = "", code: str = "",
+    session: AsyncSession = Depends(get_db_session),
+) -> RedirectResponse:
+    destination = "/login?google=failed"
+    consumed = False
+    try:
+        await limit_auth(request, "google-callback")
+        attempt = await consume_google(request, state)
+        consumed = True
+        if attempt.browser_session:
+            destination = "/account?google=failed"
+        if not code or len(code) > 4096:
+            raise HTTPException(400, "Google sign-in was canceled")
+        identity = await exchange_google_code(code, attempt)
+        if attempt.browser_session:
+            if browser_session_key(request) != attempt.browser_session or not (value := await read_session(request)):
+                raise HTTPException(401, "Start linking again from your account")
+            user_id, version, _ = session_claims(value)
+            user = await session.get(User, user_id, with_for_update=True)
+            if (user is None or not user.can_authenticate or user.auth_version != version
+                    or user.google_linked or user.email != identity.email):
+                raise HTTPException(409, "Google account could not be linked")
+            user.google_subject = identity.subject
+            if identity.authoritative_email:
+                user.email_verified_at = user.email_verified_at or datetime.now(UTC)
+            await session.commit()
+            return google_redirect("/account?google=linked", consumed)
+
+        user = await session.scalar(select(User).where(User.google_subject == identity.subject))
+        if user is None:
+            if not identity.authoritative_email:
+                require_email_delivery()
+            user = await session.scalar(insert(User).values(
+                email=identity.email, display_name=identity.email.split("@")[0][:100],
+                google_subject=identity.subject, password_hash="", email_verification_required=True,
+                email_verified_at=datetime.now(UTC) if identity.authoritative_email else None,
+            ).on_conflict_do_nothing().returning(User))
+            if user is None:
+                user = await session.scalar(select(User).where(User.google_subject == identity.subject))
+                if user is None:
+                    raise HTTPException(409, "Google account could not be registered")
+            else:
+                await provision_personal_workspace(session, user)
+                if not identity.authoritative_email:
+                    await queue_email(session, tasks, user, "verify")
+                await session.commit()
+        if not user.is_active:
+            raise HTTPException(401, "Google account unavailable")
+        response = google_redirect("/app" if user.can_authenticate else "/verify-email?google=pending", consumed)
+        await issue_session(request, response, user.id, user.auth_version)
+        return response
+    except (HTTPException, IntegrityError):
+        await session.rollback()
+        return google_redirect(destination, consumed)
+
+
+def google_redirect(path: str, consumed: bool) -> RedirectResponse:
+    settings = get_settings()
+    response = RedirectResponse(settings.auth_web_origin + path, status_code=303)
+    if consumed:
+        response.delete_cookie(state_cookie_name(), httponly=True, samesite="lax",
+                               secure=settings.environment.lower() == "production")
+    return response

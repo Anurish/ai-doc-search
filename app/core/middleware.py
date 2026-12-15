@@ -1,8 +1,6 @@
-import asyncio
 import json
 import logging
 import time
-from collections import OrderedDict, deque
 from contextvars import ContextVar
 from uuid import UUID, uuid4
 
@@ -17,8 +15,6 @@ from app.core.sessions import session_cookie_name
 
 request_correlation: ContextVar[str | None] = ContextVar("request_correlation", default=None)
 logger = logging.getLogger("uvicorn.error.documind.request")
-auth_attempts: OrderedDict[str, deque[float]] = OrderedDict()
-AUTH_CLIENT_LIMIT = 10_000
 
 
 class ResearchBodyLimit:
@@ -27,11 +23,13 @@ class ResearchBodyLimit:
         self.upload_limit = upload_limit
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope["method"] != "POST":
+        if scope["type"] != "http" or scope["method"] not in {"POST", "PUT"}:
             await self.app(scope, receive, send)
             return
         path = scope["path"]
-        if path.endswith(("/chat", "/research-approval")):
+        if path.startswith("/auth/"):
+            limit = 8 * 1024
+        elif path.endswith(("/chat", "/research-approval")):
             limit = 64 * 1024
         elif path.endswith("/documents"):
             limit = self.upload_limit
@@ -75,32 +73,6 @@ class ObservabilityMiddleware(BaseHTTPMiddleware):
             request_id = str(uuid4())
         request.state.correlation_id = request_id
         request.state.started = started = time.monotonic()
-
-        if request.method == "POST" and request.url.path in {"/auth/login", "/auth/session", "/auth/register"}:
-            client = request.client.host if request.client else "unknown"
-            cutoff = started - 60
-            while auth_attempts and next(iter(auth_attempts.values()))[-1] <= cutoff:
-                auth_attempts.popitem(last=False)
-            window = auth_attempts.get(client)
-            if window is not None:
-                while window and window[0] <= cutoff:
-                    window.popleft()
-            if (window is None and len(auth_attempts) >= AUTH_CLIENT_LIMIT) or (
-                window is not None and len(window) >= 20
-            ):
-                return JSONResponse(
-                    status_code=429,
-                    content={"detail": "Too many authentication requests"},
-                    headers={
-                        "retry-after": "60", "x-request-id": request_id, "cache-control": "no-store"
-                    },
-                )
-            if window is None:
-                window = auth_attempts[client] = deque()
-            window.append(started)
-            auth_attempts.move_to_end(client)
-            if request.url.path in {"/auth/login", "/auth/session"} and len(window) > 5:
-                await asyncio.sleep(min(0.05 * (len(window) - 5), 0.5))
 
         marker = stages.set({})
         token = request_correlation.set(request_id)

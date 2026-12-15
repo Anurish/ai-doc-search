@@ -62,15 +62,13 @@ async def initialize_semantic_memory(settings):
         await store.setup()
 
 
-async def forget_semantic_memory(session, conversation, settings):
+async def forget_semantic_memory(session, conversation):
     if not await session.scalar(text("SELECT to_regclass('store') IS NOT NULL")):
         return
-    connection = settings.database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
-    namespace = memory_namespace(conversation)
-    async with AsyncPostgresStore.from_conn_string(connection) as store:
-        while items := await store.asearch(namespace, limit=100):
-            for item in items:
-                await store.adelete(namespace, item.key)
+    # PostgresStore encodes this namespace as a dot-separated prefix and cascades its vectors.
+    # Use the caller's transaction so a failed account or conversation deletion retains memory.
+    await session.execute(text("DELETE FROM store WHERE prefix = :prefix"),
+                          {"prefix": ".".join(memory_namespace(conversation))})
 
 
 def memory_namespace(conversation):
