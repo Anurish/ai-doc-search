@@ -66,7 +66,7 @@ class Turn(TypedDict):
     evidence: dict[str, dict]
     calculations: dict[str, dict]
     searches: list[str]
-    stalled_searches: int
+    repeated_discovery_failure: bool
     force_close: bool
     pending: list[dict]
     details: list[dict[str, str]]
@@ -354,6 +354,8 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
              if tool.name == "hybrid_search" and tool.args_schema is SearchArguments else tool
              for tool in tools]
     objectives: dict[str, set[str]] = {}
+    # Turn-local only. A reformulation or another tool has its own retry budget.
+    misses: dict[str, int] = {}
     prior: list[str] = []
     expanded = False
     correction_requested = False
@@ -521,8 +523,9 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
             state["force_close"]
             or state["provider_calls"] >= settings.research_provider_calls - 1 - review_calls
             or state["tool_calls"] >= settings.research_tool_calls
-            or len(state["searches"]) >= settings.research_search_attempts
-            or state["stalled_searches"] >= 2
+            or (state["repeated_discovery_failure"] and not state["evidence"] and not objectives)
+            or (len(state["searches"]) >= settings.research_search_attempts
+                and "calculator" not in by_name)
             or monotonic() >= research_deadline
             or remaining < settings.research_context_chars * (1 + review_calls) + 5000
         )
@@ -553,8 +556,11 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                 "Use hybrid_search.continuation for such edits. Research each current objective "
                 "in the current document scope."
             )
-        if objectives:
-            instructions += "\nCheck each evidence need independently. Search again for missing support."
+        if not closing:
+            if len(state["searches"]) >= settings.research_search_attempts:
+                instructions += "\nSearch budget spent. Calculate from existing evidence if needed or finish with limitations."
+            elif objectives:
+                instructions += "\nCheck each need independently. A match alone does not establish support."
 
         instructions += f"\nCurrent UTC date: {datetime.now(UTC).date().isoformat()}."
         if effective_on is not None:
@@ -649,7 +655,7 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
         evidence = dict(state["evidence"])
         calculations = dict(state["calculations"])
         searches = list(state["searches"])
-        stalled = state["stalled_searches"]
+        repeated_discovery_failure = False
         messages = list(state["messages"])
         tool_calls = state["tool_calls"]
         nonlocal expanded
@@ -691,6 +697,14 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
             )
             invoked = False
             signature = json.dumps([name, args], sort_keys=True, default=str)
+            # Changing result count or traversal depth retries the same objective.
+            # A new document, date, anchor or query is a distinct strategy.
+            strategy = signature
+            if is_search and isinstance(args, dict):
+                strategy = json.dumps([name, {
+                    k: " ".join(v.casefold().split()) if isinstance(v, str) and k in ("query", "entity") else v
+                    for k, v in args.items() if k not in ("limit", "neighbors", "depth") and v is not None
+                }], sort_keys=True, default=str)
             if refresh and tool_calls < settings.research_tool_calls:
                 tool_calls += 1
                 invoked = True
@@ -699,10 +713,13 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                         result = await refresh_citations()
                 except TimeoutError:
                     result = {"error": "Research time reserved for final synthesis"}
-            elif tool_calls < settings.research_tool_calls and (not is_search or stalled < 2):
+            elif tool_calls < settings.research_tool_calls:
                 tool_calls += 1
                 if signature in failed_calls:
                     result = {"error": "This call already failed. Choose another tool.", "code": "repeat_failure"}
+                    repeated_discovery_failure = len(work) == 1 and name in ("list_documents", "get_document_versions")
+                elif is_search and misses.get(strategy, 0) >= 2:
+                    result = {"error": "This tool and target are exhausted.", "code": "strategy_exhausted"}
                 elif not isinstance(name, str) or name not in by_name or not isinstance(args, dict):
                     result = {"error": "Unknown tool or invalid arguments"}
                 else:
@@ -788,7 +805,13 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                         item["relationships"] = [relation for relation in item["relationships"]
                                                  if all(source_id in evidence for source_id in relation["path_sources"])]
                         if item["relationships"]:
-                            evidence[item["source_id"]] = item
+                            # Keep earlier verified paths without resending them on every lookup.
+                            original = evidence[item["source_id"]]
+                            previous = original.get("relationships", [])
+                            evidence[item["source_id"]] = {
+                                **original,
+                                "relationships": previous + [r for r in item["relationships"] if r not in previous],
+                            }
                         for relation in item["relationships"]:
                             path = tuple(relation["path_steps"])
                             if path not in seen_graph_paths:
@@ -822,10 +845,20 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
                             for edge in item["relationships"]
                         ]
                 result = {"sources": payload_sources, "duplicate": duplicate_count, "filtered": filtered_count}
-            if is_search:
-                stalled = 0 if new_count or graph_paths else stalled + 1
-                if isinstance(result, dict) and not (new_count or graph_paths):
-                    result["guidance"] = "No new evidence. Target a missing premise or conclude."
+            if is_search and invoked and not (isinstance(result, dict) and "error" in result):
+                if new_count or graph_paths:
+                    misses.pop(strategy, None)
+                else:
+                    misses[strategy] = misses.get(strategy, 0) + 1
+                    if result == []:
+                        result = {"sources": []}
+                    if isinstance(result, dict):
+                        result["guidance"] = (
+                            "No new passages. Reformulate for an unresolved objective, change tools, "
+                            "calculate from existing evidence or finish with supported findings and limitations."
+                        )
+                        if misses[strategy] >= 2:
+                            result["strategy_exhausted"] = True
             if name == "calculator" and isinstance(result, dict) and "result" in result:
                 operands = (result["left"], result["right"])
                 error = next((error for operand in operands
@@ -839,13 +872,13 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
             error_code = None
             if isinstance(result, dict) and "error" in result:
                 failed_calls.add(signature)
-                if not is_search and name != "calculator":
-                    stalled += 1
                 error_code = result.get("code", "tool_rejected")
                 result["guidance"] = (
                     "Switch to a different available search tool with a focused query. "
                     "Use document_id only for a selected document and source_id only from search results."
                 )
+                if is_search and len(searches) >= settings.research_search_attempts:
+                    result["guidance"] = "No searches remain. Calculate if needed or report findings and limitations."
                 if name == "calculator":
                     result["guidance"] = (
                         "Retry with the exact user phrase including units, chunk source_id or earlier "
@@ -901,7 +934,8 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
             )
         return {
             "messages": messages, "evidence": evidence, "calculations": calculations,
-            "searches": searches, "stalled_searches": stalled, "pending": [], "tool_calls": tool_calls,
+            "searches": searches, "repeated_discovery_failure": repeated_discovery_failure,
+            "pending": [], "tool_calls": tool_calls,
         }
 
     def route(state: Turn):
@@ -918,7 +952,7 @@ async def run_research(question, model, tools, authorize, settings, *, json_acti
     initial: Turn = {
         "objective": question,
         "messages": [HumanMessage(content=question)], "evidence": {}, "calculations": {},
-        "searches": [], "stalled_searches": 0, "force_close": False, "pending": [], "details": [],
+        "searches": [], "repeated_discovery_failure": False, "force_close": False, "pending": [], "details": [],
         "provider_calls": 0, "tool_calls": 0,
         "tokens": 0, "answer": None, "status": "running",
     }

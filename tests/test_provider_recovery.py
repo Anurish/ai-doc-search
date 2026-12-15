@@ -159,3 +159,68 @@ def test_weak_graph_neighbors_do_not_hide_an_independent_requirement():
     recovered = recovered_findings("Emergency freight capacity vehicle size driver license\ndepot manager",
                                    items, {str(x.source_id) for x in items}, set())
     assert recovered.sources == items[:2]
+
+
+@pytest.mark.parametrize("alternative", ["graph_search", "hybrid_search", None])
+async def test_duplicate_passages_leave_other_strategies_and_arithmetic_available(monkeypatch, alternative):
+    first = chunk("Capacity is 75 units.")
+    second = chunk("Dispatch approval is required.")
+    attempts = []
+
+    async def search(query: str, limit: int = 5):
+        attempts.append((query, limit))
+        return [first if query == "capacity" else second]
+
+    async def graph(entity: str):
+        return [second]
+
+    monkeypatch.setattr("app.research.tools.scoped_documents", AsyncMock(return_value={}))
+    tools = [StructuredTool.from_function(coroutine=f, name=name, description="retrieve")
+             for f, name in ((search, "hybrid_search"), (graph, "graph_search"))]
+    tools.append(next(t for t in build_tools(None, None, None, None, []) if t.name == "calculator"))
+    steps = [("hybrid_search", {"query": "capacity", "limit": n}) for n in (1, 2, 3)]
+    if alternative:
+        steps.append(("hybrid_search", {"query": "capacity", "limit": 4}))
+        steps.append((alternative, {"entity" if alternative == "graph_search" else "query": "dispatch"}))
+    steps.append(("calculator", {"operation": "multiply",
+                  "left": {"origin": "source", "value": 75, "reference": first["source_id"]},
+                  "right": {"origin": "user", "value": 3, "reference": "3 trips"}}))
+    settings = SimpleNamespace(research_timeout=30, research_token_budget=100000, research_tool_calls=9,
+                               research_search_attempts=4 if alternative else 3, research_context_chars=8500,
+                               research_provider_calls=10)
+    result = await run_research("Capacity for 3 trips and approval?", Script(*steps, None),
+                                tools, AsyncMock(), settings)
+    assert result["status"] == "rate_limited"
+    assert [n for q, n in attempts if q == "capacity"] == [1, 2, 3]
+    assert set(result["evidence"]) == {first["source_id"]} | ({second["source_id"]} if alternative else set())
+    assert float(result["calculations"]["calculation-1"]["result"]) == 225
+
+
+async def test_duplicate_objectives_do_not_skip_later_batch_work_or_erase_paths():
+    from app.research.tools import SearchArguments
+
+    first, last = chunk("First finding"), chunk("Independent finding")
+    calls = []
+
+    async def search(query, **kwargs):
+        calls.append(query)
+        return [last if query == "authority" else first]
+
+    async def connected(entity: str):
+        paths = [{"path_steps": [entity, str(i)], "path_sources": [first["source_id"]]} for i in range(4)]
+        return [{**first, "relationships": paths}]
+
+    tools = [StructuredTool.from_function(coroutine=search, name="hybrid_search", description="find",
+                                          args_schema=SearchArguments),
+             StructuredTool.from_function(coroutine=connected, name="graph_search", description="links")]
+    settings = SimpleNamespace(research_timeout=30, research_token_budget=100000, research_tool_calls=9,
+                               research_search_attempts=7, research_context_chars=8500, research_provider_calls=7)
+    plan = {"query": "scope", "objectives": ["limits", "exceptions", "authority"]}
+    model = Script(("hybrid_search", plan), ("graph_search", {"entity": "A"}),
+                   ("graph_search", {"entity": "B"}), None)
+    result = await run_research("Check all requirements", model, tools, AsyncMock(), settings)
+    assert calls == ["scope", *plan["objectives"]]
+    assert last["source_id"] in result["evidence"]
+    assert {tuple(r["path_steps"]) for r in result["evidence"][first["source_id"]]["relationships"]} == {
+        (entity, str(i)) for entity in ("A", "B") for i in range(4)
+    }

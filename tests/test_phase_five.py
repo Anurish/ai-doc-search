@@ -60,7 +60,8 @@ async def test_corrective_search_can_narrow_but_never_widen_selection(monkeypatc
     '{"supported_claims":[0],"supported_limitations":[0],"answer_covers_objectives":true}',
     '{"supported_claims":[99],"supported_limitations":[],"answer_covers_objectives":false}',
 ])
-async def test_corrective_retrieval_and_selective_review(verdict):
+@pytest.mark.parametrize("budget", [6, 8])
+async def test_corrective_retrieval_and_selective_review(verdict, budget):
     policy, archive = str(uuid4()), str(uuid4())
     searches = []
 
@@ -83,8 +84,11 @@ async def test_corrective_retrieval_and_selective_review(verdict):
         Claim(kind="document", text="There are quarterly audits.", source_ids=[uuid4()]),
         Claim(kind="document", text="Fabricated marker [99].", source_ids=[archive]),
     ], limitations=["Access requirements remain unresolved."])
+    # Reserve synthesis and review. With headroom the model can reformulate
+    # after a rejected repeat and a duplicate passage, even with only one tool.
+    extra = ["archive access", "custodian authority"] if budget == 8 else []
     responses = iter([call("release", 1), call("ORCHID", 2), call("Release", 3),
-                      call("exception record", 4)])
+                      call("exception record", 4), *[call(q, i) for i, q in enumerate(extra, 5)]])
 
     class Model:
         def bind_tools(self, tools):
@@ -103,15 +107,15 @@ async def test_corrective_retrieval_and_selective_review(verdict):
             return AIMessage(content=draft.model_dump_json())
 
     settings = SimpleNamespace(
-        research_token_budget=100_000, research_provider_calls=8, research_tool_calls=9,
+        research_token_budget=100_000, research_provider_calls=budget, research_tool_calls=9,
         research_search_attempts=8, research_context_chars=8500, research_timeout=15,
     )
     tools = [StructuredTool.from_function(coroutine=find, name="hybrid_search", description="Search")]
     authorize = AsyncMock()
     result = await run_research("Where are the records and who may open them?", Model(), tools,
                                 authorize, settings, final_model=FinalModel())
-    assert searches == ["release", "ORCHID", "exception record"]
-    assert result["provider_calls"] == authorize.await_count == 6
+    assert searches == ["release", "ORCHID", "exception record", *extra]
+    assert result["provider_calls"] == authorize.await_count == budget
     if "99" in verdict:
         assert result["status"] == "grounding_unavailable"
         assert result["answer"].claims == []

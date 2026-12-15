@@ -1,38 +1,51 @@
-# DocuMind V3 Release Candidate
+﻿# DocuMind V3 Release Candidate
 
-DocuMind is a local document research application. The V3 candidate combines a Next.js browser app, FastAPI authorization boundary, a model-directed LangGraph research agent, BGE and BM25 hybrid retrieval with Qdrant reciprocal rank fusion, PostgreSQL-backed conversations and checkpoints, and optional semantic memory. The candidate is **not production-ready**: live acceptance remains blocked by external provider availability, and Phase 9 deployment is currently blocked because Docker Desktop is stopped. See [Phase 8 evaluation](docs/phase-8.md) and [Phase 9 deployment report](docs/phase-9.md).
+DocuMind is a local document research application for shared workspaces. Upload and preview documents, search a selected set of sources, and revisit conversations with citations that open the original passages. Live provider acceptance remains open.
 
 ## Run locally
 
-For a fresh environment, copy `.env.example` to `.env` and set local secrets. When reusing this checkout, preserve its existing `.env` and Docker volumes. Keep credentials out of Git, logs and chat. Start with PowerShell:
+Use Docker Desktop or Docker Engine with Docker Compose v2. From the repository root, copy the environment template for a fresh installation. Keep your existing `.env` and named volumes when upgrading.
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Replace the credential placeholders in `.env`, including the database, Redis, Qdrant, and RustFS credentials. Use a random JWT signing secret of at least 32 bytes. Set `EMBEDDING_MODEL=BAAI/bge-small-en-v1.5` for local indexing and allow the first model download. Leave cloud research disabled for local use.
 
 ```powershell
 docker compose up -d --build --wait
-docker compose ps -a
+docker compose ps
 ```
 
-Open [http://localhost:3000/app](http://localhost:3000/app). The API readiness endpoint is [http://127.0.0.1:8000/health/ready](http://127.0.0.1:8000/health/ready). Set `EMBEDDING_MODEL=BAAI/bge-small-en-v1.5` to enable local BGE indexing. The existing Compose project runs PostgreSQL, Redis, RustFS, Qdrant, API, worker and frontend. Never remove volumes during an upgrade or rollback.
+Open [the app](http://localhost:3000/app), register, create an organization and workspace, and upload a document. Wait until indexing completes, then select the document in the AI Assistant. Check [API readiness](http://127.0.0.1:8000/health/ready) if startup stalls. See the [deployment and rollback guide](docs/DEPLOYMENT_GUIDE.md) before replacing an existing installation.
 
-New conversations start in **Automatic** mode. Straightforward factual questions use local hybrid retrieval and show cited passages. General analysis, calculations, comparisons, and follow-ups route to the existing LangGraph and require an explicit, provider-specific approval before any cloud request. **Local Search**, **Agentic Research**, and provider choices remain available under Research Options. Automatic routing only chooses the execution path; it does not generate or change answers.
+## Architecture and features
 
-Cloud research is disabled by default. Set `RESEARCH_CLOUD_ENABLED=true` to expose configured providers. Groq, Gemini, and OpenAI use the same LangGraph, tools, authorization, checkpoints, grounding, and citation validation. Configure `GROQ_API_KEY`, `GEMINI_API_KEY`, or `OPENAI_API_KEY` only in ignored `.env`. `OPENAI_MODEL` defaults to `gpt-5.4-mini`; each provider model can be configured independently. Provider failures never silently switch models. An approved request names the provider before any cloud call. A nonempty key and a listed model do not establish available billing or successful inference.
+- Next.js and TypeScript provide the document library, conversation UI, source previews, provider approval, and execution details. FastAPI authorizes workspace and document access.
+- PostgreSQL stores identity, memberships, document metadata, conversation history, and durable research checkpoints. Redis handles sessions and ingestion jobs. RustFS stores original uploads. Qdrant stores derived indexes.
+- Automatic mode can answer straightforward questions using local evidence or offer cloud research for more complex work. Local Search combines local BGE dense vectors and BM25 sparse retrieval with reciprocal rank fusion.
+- Agentic Research uses one model-directed LangGraph for hybrid search, temporal policy versions, graph traversal, neighboring passages, and arithmetic with source provenance. Repeated duplicate results exhaust the current strategy. Other strategies and calculations can proceed within the turn budget. Grounding review checks claims against actual source identities and reports unresolved parts.
+- Conversation history survives restarts. Fresh approval and current authorization govern retries. Optional semantic memory requires configuration and browser opt-in. Checkpoints retain execution progress without storing provider messages or excerpts.
 
-The OpenAI key currently authenticates against the official model catalog and the catalog lists `gpt-5.4-mini-2026-03-17`. The controlled inference check returned HTTP 429 `credit_balance_exhausted`, so no OpenAI agentic browser result is considered a pass until credits are available. The previous Groq and Gemini live limitations remain open. Never paste keys into chat, logs, support requests, or Git.
+To enable cloud research, set `RESEARCH_CLOUD_ENABLED=true` and configure the selected provider's `GROQ_API_KEY`, `GEMINI_API_KEY`, or `OPENAI_API_KEY` in ignored `.env`. The current request must receive explicit approval for the provider and disclosed data. A provider failure can return authorized local evidence and may offer a new approval for another provider.
 
-## Architecture and operations
+[Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Agent and memory](docs/AGENT_MEMORY.md) · [Security](docs/SECURITY_AUDIT.md)
 
-- [System architecture](docs/ARCHITECTURE.md)
-- [Hybrid search and frozen retrieval results](docs/HYBRID_SEARCH.md)
-- [Agent, tools and memory](docs/AGENT_MEMORY.md)
-- [Security and privacy](docs/SECURITY_AUDIT.md)
-- [Deployment, backup and rollback](docs/DEPLOYMENT_GUIDE.md)
-- [API surface](docs/API.md)
-- [Engineering and phase gates](AGENTS.md)
+## Benchmarks and verification
 
-## Evaluation and limitations
+| Measurement | Recorded result |
+| --- | --- |
+| Frozen hybrid retrieval, 30 development and 20 held-out queries | Recall@5 of 1.0 on both. MRR of 0.9611 development and 0.9125 held-out. The earlier development MRR of 0.9667 differs because Qdrant can swap two equally scored passages. |
+| Dated local search, one synthetic PDF | First-response latency dropped from 4,622 ms to 2,374 ms. Median across three warm repeats dropped from 1,486 ms to 400 ms. This small benchmark describes that workload. |
+| Final isolated backend regression | 146 passed. Eleven warnings concerned the test JWT key length. |
+| Local rollout | API and worker source matched the workspace. Readiness, authentication boundary, frontend HTTP, and dependency checks passed. Eight saved citations retained matching document, chunk, page, section, and excerpt identities. |
 
-Phase 8 reports the frozen benchmark, independent corpus design, software and browser evidence, unresolved live acceptance requirements, and resource measurements. Phase 9 includes ten copy-ready manual acceptance cases and the current deployment status. Offline tests do not establish genuine provider reasoning or production readiness.
+[Hybrid benchmark](docs/HYBRID_SEARCH.md) · [Latency measurements](docs/automatic-optimization.md) · [Stopping-rule audit and browser results](docs/research-stopping-audit.md)
 
-## Recovery
+## Known limitations
 
-Keep the pre-V3 workspace archive and database dump private. Extract the archive into a separate directory to recover its source and Git history. Restore a database dump to an isolated PostgreSQL database with `pg_restore --exit-on-error` before disaster recovery. Normal application rollback should keep the existing Docker volumes attached. Follow the [rollback guide](docs/DEPLOYMENT_GUIDE.md); never run `docker compose down -v` or delete data volumes.
+The broad offline browser run reported **10 passed, 10 failed, and 9 skipped**. Serial or fixture-specific runs subsequently passed workspace isolation, corrective retrieval and arithmetic, provider failure recovery, graph and temporal paraphrases, and provider routing. Open failures include ambiguous Provider controls, local history and replay workflows, concurrent conversations, incomplete historical local evidence, and a temporal recovery fixture that omits a 21-day entitlement on both the previous and current builds.
+
+Prior live checks found Groq authentication rejection, Gemini unavailability, and OpenAI inference blocked by exhausted credits. Historical and held-out live grounding, completion, and conversational quality remain open. The final diagnostic work used offline fixtures without consuming cloud quota.
+
+[Detailed failures and skips](docs/research-stopping-audit.md) · [Phase 8 evaluation](docs/phase-8.md) · [Manual acceptance and deployment](docs/phase-9.md)
