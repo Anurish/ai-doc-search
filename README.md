@@ -21,15 +21,60 @@ Open [the app](http://localhost:3000/app), register, create an organization and 
 
 ## Architecture and features
 
-- Next.js and TypeScript provide the document library, conversation UI, source previews, provider approval, and execution details. FastAPI authorizes workspace and document access.
+- The redesigned Next.js and TypeScript interface brings the document library, version controls, scope picker, source previews, provider approval, and execution details into one workspace. FastAPI authorizes workspace and document access.
 - PostgreSQL stores identity, memberships, document metadata, conversation history, and durable research checkpoints. Redis handles sessions and ingestion jobs. RustFS stores original uploads. Qdrant stores derived indexes.
-- Automatic mode can answer straightforward questions using local evidence or offer cloud research for more complex work. Local Search combines local BGE dense vectors and BM25 sparse retrieval with reciprocal rank fusion.
-- Agentic Research uses one model-directed LangGraph for hybrid search, temporal policy versions, graph traversal, neighboring passages, and arithmetic with source provenance. Repeated duplicate results exhaust the current strategy. Other strategies and calculations can proceed within the turn budget. Grounding review checks claims against actual source identities and reports unresolved parts.
-- Conversation history survives restarts. Fresh approval and current authorization govern retries. Optional semantic memory requires configuration and browser opt-in. Checkpoints retain execution progress without storing provider messages or excerpts.
+- **Hybrid RAG** combines local BGE dense vectors and BM25 sparse retrieval using Qdrant reciprocal rank fusion (RRF).
+- **Temporal RAG** uses document version and validity metadata to search evidence effective on a date or compare versions. **Graph RAG** follows relationships across documents through bounded multi-hop retrieval, with supporting passages for paths.
+- **Automatic research** chooses local evidence or offers cloud research for more complex work. Provider routing considers configured model capability, cost, latency, and cooldowns. The user approves the named provider and disclosed data for each cloud request.
+- **Agentic and corrective research** uses one model-directed LangGraph for search, reformulation, graph traversal, neighboring passages, and arithmetic with source provenance. Duplicate results exhaust the current strategy. Other strategies and calculations can proceed within the turn budget. Grounding review checks claims against cited passages and reports unresolved parts. Provider failure recovery keeps authorized evidence available for a partial answer.
+- **Persistent conversational and episodic memory** keeps the timeline and uses bounded prior questions and outcomes to resolve follow-ups. Fresh approval and current authorization govern retries. Optional semantic memory requires configuration and browser opt-in. Checkpoints retain execution progress without storing provider messages or excerpts.
 
 To enable cloud research, set `RESEARCH_CLOUD_ENABLED=true` and configure the selected provider's `GROQ_API_KEY`, `GEMINI_API_KEY`, or `OPENAI_API_KEY` in ignored `.env`. The current request must receive explicit approval for the provider and disclosed data. A provider failure can return authorized local evidence and may offer a new approval for another provider.
 
 [Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Agent and memory](docs/AGENT_MEMORY.md) · [Security](docs/SECURITY_AUDIT.md)
+
+### System architecture
+
+```mermaid
+flowchart LR
+    UI["Next.js workspace"] --> API["FastAPI authorization"]
+    API --> DB[("PostgreSQL")]
+    API --> Redis[("Redis sessions and jobs")]
+    Redis --> Worker["Ingestion worker"]
+    Worker --> Storage[("RustFS originals")]
+    Worker --> DB
+    Worker --> Qdrant[("Qdrant dense and sparse indexes")]
+    API --> Qdrant
+    API --> Graph["LangGraph research"]
+    Graph --> API
+```
+
+### Research workflow
+
+```mermaid
+flowchart TD
+    Question["Question and document scope"] --> Scope["Authorize request"]
+    Scope --> Mode{"Research mode"}
+    Mode --> Local["Local hybrid search"]
+    Mode --> Consent{"Approve named provider?"}
+    Consent -->|Decline| Local
+    Consent -->|Approve| Agent["LangGraph chooses next action"]
+    Agent --> Tools["Hybrid, temporal, graph, neighbor or calculator tool"]
+    Tools --> Agent
+    Agent -->|Synthesize or budget reached| Review["Grounding and citation checks"]
+    Agent -->|Provider failure| Recovery["Retain authorized evidence"]
+    Local --> Result["Cited answer or partial findings"]
+    Review --> Result
+    Recovery --> Result
+```
+
+### Interface preview
+
+Screenshots use synthetic documents and show the document library, local evidence, and cloud approval. Some labels reflect the earlier interface.
+
+| Document library | Cited search | Cloud consent |
+| --- | --- | --- |
+| ![Synthetic document library](docs/screenshots/document-library.png) | ![Local search with an expanded citation](docs/screenshots/basic-search.png) | ![Provider-specific approval prompt](docs/screenshots/cloud-consent.png) |
 
 ## Benchmarks and verification
 
