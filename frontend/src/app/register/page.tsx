@@ -43,7 +43,7 @@ export default function RegisterPage() {
   return (
     <AuthLayout title={verificationPending ? "Check your email" : "Create your DocuMind account"}>
       {verificationPending ? <>
-        <AuthFeedback message="If registration can proceed, you’ll receive a verification link. Open it and confirm the password you entered." />
+        <AuthFeedback message="If registration can proceed, you’ll receive a verification link. Open it in this browser and choose Verify email." />
         <p className="authSwitch"><Link href="/verify-email">Resend verification email</Link></p>
       </> : <>
         <GoogleButton onError={setError} disabled={loading} />

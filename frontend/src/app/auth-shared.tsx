@@ -87,18 +87,18 @@ export function GoogleButton({ disabled = false, onError }: { disabled?: boolean
   );
 }
 
-export function useLinkToken() {
+export function useLinkToken({ retainFragment = false }: { retainFragment?: boolean } = {}) {
   const [token, setToken] = useState<string | null>(null);
   useEffect(() => {
     function readToken() {
       const value = new URLSearchParams(window.location.hash.slice(1)).get("token");
       setToken((previous) => value ?? previous ?? "");
-      if (value) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      if (value && !retainFragment) window.history.replaceState(null, "", window.location.pathname + window.location.search);
     }
     readToken();
     window.addEventListener("hashchange", readToken);
     return () => window.removeEventListener("hashchange", readToken);
-  }, []);
+  }, [retainFragment]);
   return token;
 }
 

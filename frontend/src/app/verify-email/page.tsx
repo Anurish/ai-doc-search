@@ -2,16 +2,17 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { api } from "@/lib/api";
-import { AuthFeedback, AuthLayout, EmailField, errorMessage, PasswordField, useAuthOptions, useLinkToken } from "../auth-shared";
+import { api, ApiError } from "@/lib/api";
+import { AuthFeedback, AuthLayout, EmailField, errorMessage, useAuthOptions, useLinkToken } from "../auth-shared";
 
 export default function VerifyEmailPage() {
-  const token = useLinkToken();
+  const token = useLinkToken({ retainFragment: true });
   const options = useAuthOptions();
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
+  const [verifiedToken, setVerifiedToken] = useState<string | null>(null);
+  const done = Boolean(token && token === verifiedToken);
 
   async function submit(event: FormEvent<HTMLFormElement>, verify: boolean) {
     event.preventDefault();
@@ -21,15 +22,17 @@ export default function VerifyEmailPage() {
     setMessage("");
     try {
       if (verify) {
-        await api.post("/auth/verification/confirm", { token, password: fields.get("password") || null });
-        setDone(true);
-        setMessage("Your email is verified. You can sign in.");
+        await api.post("/auth/verification/confirm", { token });
+        setVerifiedToken(token);
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
       } else {
         await api.post("/auth/verification/resend", { email: fields.get("email") });
         setMessage("If the address is eligible, you’ll receive a verification link.");
       }
     } catch (caught) {
-      setError(errorMessage(caught));
+      setError(verify && caught instanceof ApiError && caught.status === 422
+        ? "This verification link is invalid. Request a new link."
+        : errorMessage(caught));
     } finally {
       setBusy(false);
     }
@@ -37,8 +40,7 @@ export default function VerifyEmailPage() {
 
   return <AuthLayout title="Verify your email">
     {token && !done && <form className="authForm" onSubmit={(event) => submit(event, true)}>
-      <p className="authHint">Enter the password you used to register. If you registered with Google, verify from the browser where you started Google sign-in.</p>
-      <PasswordField required={false} />
+      <p className="authHint">Choose Verify email to confirm this address.</p>
       <button className="primaryButton" disabled={busy}>{busy ? "Verifying…" : "Verify email"}</button>
     </form>}
     {!done && <form className="authForm" onSubmit={(event) => submit(event, false)}>
@@ -46,7 +48,8 @@ export default function VerifyEmailPage() {
       <button className="secondaryButton" disabled={busy || !options?.email_verification}>Resend verification email</button>
     </form>}
     <AuthFeedback error={error || (options && !options.email_verification && !token ? "Email verification is currently unavailable." : "")}
-      message={message} />
-    <p className="authSwitch"><Link href="/login">Back to sign in</Link></p>
+      message={done ? "Email verified successfully" : message} />
+    {done ? <Link href="/login" className="primaryButton">Sign In</Link>
+      : <p className="authSwitch"><Link href="/login">Back to sign in</Link></p>}
   </AuthLayout>;
 }

@@ -18,7 +18,10 @@ from app.api.schemas import (
     GoogleAuthorization, LoginRequest, PasswordProof, ProfileUpdate, RegisterRequest, ResetPasswordRequest, TokenResponse,
     UserResponse, VerifyEmailRequest,
 )
-from app.core.account_email import lock_email_challenge, queue_email, require_email_delivery
+from app.core.account_email import (
+    clear_verification_browser, has_verification_browser, lock_email_challenge, queue_email, require_email_delivery,
+    set_verification_browser,
+)
 from app.core.account_management import provision_personal_workspace, remove_account
 from app.core.auth_limits import limit_auth
 from app.core.config import get_settings
@@ -65,6 +68,8 @@ async def register(
                             email_verification_required=must_verify)
         .on_conflict_do_nothing(index_elements=[User.email]).returning(User)
     )
+    if must_verify:
+        await set_verification_browser(request, response, user)
     if user is not None:
         session.add(AuditLog(action="auth.register", resource_type="user", resource_id=str(user.id), details={}))
         if must_verify:
@@ -86,7 +91,9 @@ async def password_matches(user: User | None, password: str) -> bool:
     return bool(user and user.has_password and matched)
 
 
-async def authenticate(payload: LoginRequest, request: Request, session: AsyncSession) -> User:
+async def authenticate(
+    payload: LoginRequest, request: Request, session: AsyncSession, response: Response | None = None,
+) -> User:
     email = str(payload.email).lower()
     await limit_auth(request, "login", email)
     user = await session.scalar(select(User).where(User.email == email))
@@ -94,7 +101,11 @@ async def authenticate(payload: LoginRequest, request: Request, session: AsyncSe
     if user is None or not user.is_active or not matched:
         raise HTTPException(401, "Invalid email or password")
     if not user.can_authenticate:
-        raise HTTPException(403, "Verify your email before signing in")
+        headers = None
+        if response is not None:
+            await set_verification_browser(request, response, user)
+            headers = {"Set-Cookie": response.headers["Set-Cookie"]}
+        raise HTTPException(403, "Verify your email before signing in", headers=headers)
     session.add(AuditLog(user_id=user.id, action="auth.login", resource_type="user",
                          resource_id=str(user.id), details={}))
     await session.commit()
@@ -113,7 +124,7 @@ async def login_session(
     payload: LoginRequest, request: Request, response: Response,
     session: AsyncSession = Depends(get_db_session),
 ) -> User:
-    user = await authenticate(payload, request, session)
+    user = await authenticate(payload, request, session, response)
     await issue_session(request, response, user.id, user.auth_version)
     return user
 
@@ -188,20 +199,27 @@ async def send_account_email(
 
 @router.post("/verification/confirm", status_code=204, dependencies=[Depends(verify_browser_origin)])
 async def confirm_email(
-    payload: VerifyEmailRequest, request: Request, session: AsyncSession = Depends(get_db_session),
+    payload: VerifyEmailRequest, request: Request, response: Response,
+    session: AsyncSession = Depends(get_db_session),
 ) -> None:
     await limit_auth(request, "verify")
     user, challenge = await lock_email_challenge(session, payload.token, "verify")
     if user.has_password:
-        valid = payload.password is not None and await password_matches(user, payload.password)
+        if not await has_verification_browser(request, user):
+            # Existing accounts created before SMTP can confirm from their own signed-in browser.
+            value = await read_session(request) if user.can_authenticate else None
+            if not value or session_claims(value)[:2] != (user.id, user.auth_version):
+                raise HTTPException(409, "Open this link in the browser where you registered, or sign in with your password "
+                                    "in this browser and then open the link again.")
     else:
         value = await read_session(request)
-        valid = bool(value and session_claims(value)[:2] == (user.id, user.auth_version))
-    if not valid:
-        raise HTTPException(400, "Confirm the password used to register or restart Google sign-in")
+        if not value or session_claims(value)[:2] != (user.id, user.auth_version):
+            raise HTTPException(400, "Confirm the password used to register or restart Google sign-in")
     user.email_verified_at = datetime.now(UTC)
     await session.delete(challenge)
     await session.commit()
+    if user.has_password:
+        clear_verification_browser(response)
 
 
 async def replace_password(session: AsyncSession, user: User, password: str) -> None:

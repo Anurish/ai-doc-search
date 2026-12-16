@@ -39,10 +39,12 @@ async function mail(page: Page, email: string, subject: string) {
 async function verify(page: Page, email: string) {
   const link = await mail(page, email, "Verify your email — DocuMind");
   await page.goto(link);
+  await page.reload();
   const confirm = page.getByRole("button", { name: "Verify email", exact: true });
-  await page.locator("form").filter({ has: confirm }).getByLabel("Password", { exact: true }).fill(password);
   await confirm.click();
-  await expect(page.getByRole("status")).toHaveText(/Your email is verified/);
+  await expect(page.getByRole("main").getByRole("status")).toHaveText("Email verified successfully");
+  await expect(page.getByRole("link", { name: "Sign In", exact: true })).toBeVisible();
+  expect((await page.request.get(api + "/auth/me")).status()).toBe(401);
 }
 
 async function mockGoogle(page: Page, email: string, subject: string) {

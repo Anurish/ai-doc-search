@@ -35,7 +35,6 @@ class PasswordProof(BaseModel):
 
 class VerifyEmailRequest(BaseModel):
     token: EmailToken
-    password: CurrentPassword | None = None
 
 
 class ResetPasswordRequest(BaseModel):
