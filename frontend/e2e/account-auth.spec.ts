@@ -37,7 +37,7 @@ async function mail(page: Page, email: string, subject: string) {
 }
 
 async function verify(page: Page, email: string) {
-  const link = await mail(page, email, "Verify your DocuMind email");
+  const link = await mail(page, email, "Verify your email — DocuMind");
   await page.goto(link);
   const confirm = page.getByRole("button", { name: "Verify email", exact: true });
   await page.locator("form").filter({ has: confirm }).getByLabel("Password", { exact: true }).fill(password);
@@ -66,13 +66,18 @@ test("email registration, verification, duplicate, recovery, profile, expiry and
   await register(page, email.toUpperCase());
   await signIn(page, email);
   await expect(page.getByRole("main").getByRole("alert")).toHaveText("Verify your email before signing in");
-  const firstVerification = await mail(page, email, "Verify your DocuMind email");
+  const firstVerification = await mail(page, email, "Verify your email — DocuMind");
   await page.getByRole("link", { name: "Verify email" }).click();
   const resend = page.getByRole("button", { name: "Resend verification email" });
   await page.locator("form").filter({ has: resend }).getByLabel("Email", { exact: true }).fill(email);
   await resend.click();
   await expect(page.getByRole("status")).toHaveText(/receive a verification link/);
-  await expect.poll(() => mail(page, email, "Verify your DocuMind email")).not.toBe(firstVerification);
+  await expect.poll(() => mail(page, email, "Verify your email — DocuMind")).not.toBe(firstVerification);
+  const verificationLink = await mail(page, email, "Verify your email — DocuMind");
+  const verificationToken = new URLSearchParams(new URL(verificationLink).hash.slice(1)).get("token");
+  expect((await page.request.post(api + "/auth/password/reset", {
+    data: { token: verificationToken, password: updatedPassword },
+  })).status()).toBe(400);
   await verify(page, email);
   await signIn(page, email, "Invalid synthetic password");
   await expect(page.getByRole("main").getByRole("alert")).toHaveText("Invalid email or password");
@@ -102,6 +107,10 @@ test("email registration, verification, duplicate, recovery, profile, expiry and
   await resetButton.click();
   await expect(page.getByRole("status")).toHaveText(/receive a password reset link/);
   const reset = await mail(page, email, "Reset your DocuMind password");
+  const resetToken = new URLSearchParams(new URL(reset).hash.slice(1)).get("token");
+  expect((await page.request.post(api + "/auth/verification/confirm", {
+    data: { token: resetToken, password: updatedPassword },
+  })).status()).toBe(400);
   await page.goto(reset);
   await page.getByLabel("New password", { exact: true }).fill(password);
   await page.getByLabel("Confirm password", { exact: true }).fill(password);

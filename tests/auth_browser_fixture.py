@@ -35,7 +35,8 @@ codes = {}
 mailbox = {}
 
 
-def capture_email(recipient, subject, link, minutes):
+def capture_email(recipient, purpose, link):
+    subject = account_email.EMAIL_ACTIONS[purpose][0]
     mailbox[(recipient, subject)] = link
 
 

@@ -1,6 +1,7 @@
 import json
 import logging
 from datetime import UTC, datetime
+from typing import Literal
 
 import jwt
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
@@ -155,14 +156,27 @@ async def update_profile(
 
 
 @router.post("/verification/resend", status_code=202, dependencies=[Depends(verify_browser_origin)])
-@router.post("/password/forgot", status_code=202, dependencies=[Depends(verify_browser_origin)])
-async def send_account_email(
+async def resend_verification_email(
     payload: EmailRequest, request: Request, tasks: BackgroundTasks,
     session: AsyncSession = Depends(get_db_session),
 ) -> None:
+    await send_account_email(payload, request, tasks, session, "verify")
+
+
+@router.post("/password/forgot", status_code=202, dependencies=[Depends(verify_browser_origin)])
+async def send_password_reset_email(
+    payload: EmailRequest, request: Request, tasks: BackgroundTasks,
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    await send_account_email(payload, request, tasks, session, "reset")
+
+
+async def send_account_email(
+    payload: EmailRequest, request: Request, tasks: BackgroundTasks,
+    session: AsyncSession, purpose: Literal["verify", "reset"],
+) -> None:
     require_email_delivery()
     email = str(payload.email).lower()
-    purpose = "verify" if request.url.path.endswith("/resend") else "reset"
     await limit_auth(request, f"email-{purpose}", email)
     user = await session.scalar(select(User).where(User.email == email).with_for_update())
     eligible = (user.email_verified_at is None if purpose == "verify"
