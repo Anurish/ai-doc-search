@@ -50,17 +50,14 @@ def deliver_email(recipient: str, subject: str, link: str, minutes: int) -> None
         if subject != EMAIL_ACTIONS["verify"][0]:
             logger.warning("Account email delivery failed")
             return
-        status, reply = None, b""
+        status = None
         if isinstance(exc, smtplib.SMTPRecipientsRefused):
-            status, reply = exc.recipients.get(recipient, (None, b""))
+            status = exc.recipients.get(recipient, (None, b""))[0]
         elif isinstance(exc, smtplib.SMTPResponseException):
-            status, reply = exc.smtp_code, exc.smtp_error
-        reason = type(exc).__name__
-        if b"only send testing emails to your own email address" in reply.lower():
-            reason = "resend_test_sender_restriction"
+            status = exc.smtp_code
         verification_logger.warning(
             "Verification email delivery failed request_id=%s reason=%s smtp_status=%s",
-            request_correlation.get(), reason, status,
+            request_correlation.get(), type(exc).__name__, status,
         )
     else:
         if subject == EMAIL_ACTIONS["verify"][0]:

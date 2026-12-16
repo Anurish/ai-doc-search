@@ -36,8 +36,8 @@ def test_smtp_delivery_uses_encryption_and_sends_the_link(monkeypatch, security)
         connection.starttls.assert_not_called()
 
 
-@pytest.mark.parametrize("reject_recipient", [False, True])
-def test_verification_smtp_policy_failure_is_redacted(monkeypatch, caplog, reject_recipient):
+@pytest.mark.parametrize("error_type", [smtplib.SMTPDataError, smtplib.SMTPRecipientsRefused])
+def test_verification_smtp_failure_is_redacted(monkeypatch, caplog, error_type):
     settings = get_settings()
     monkeypatch.setattr(settings, "smtp_host", "smtp.example.com")
     monkeypatch.setattr(settings, "smtp_security", "starttls")
@@ -47,16 +47,15 @@ def test_verification_smtp_policy_failure_is_redacted(monkeypatch, caplog, rejec
     connect = MagicMock()
     monkeypatch.setattr(smtplib, "SMTP", connect)
     recipient = "recipient@example.com"
-    reply = b"You can only send testing emails to your own email address (owner@example.com)."
+    reply = b"Recipient rejected by policy (owner@example.com)."
     connection = connect.return_value.__enter__.return_value
     connection.send_message.side_effect = (
-        smtplib.SMTPRecipientsRefused({recipient: (550, reply)}) if reject_recipient else
-        smtplib.SMTPDataError(550, reply)
+        error_type({recipient: (550, reply)}) if error_type is smtplib.SMTPRecipientsRefused else error_type(550, reply)
     )
 
     deliver_email(recipient, EMAIL_ACTIONS["verify"][0], "http://localhost:3000/verify-email#token=private-token", 60)
 
-    assert "resend_test_sender_restriction smtp_status=550" in caplog.text
+    assert f"reason={error_type.__name__} smtp_status=550" in caplog.text
     assert recipient not in caplog.text
     assert "owner@example.com" not in caplog.text
     assert "private-token" not in caplog.text
