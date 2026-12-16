@@ -11,10 +11,12 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.core.middleware import request_correlation
 from app.core.security import token_digest
 from app.models.identity import EmailChallenge, User
 
 logger = logging.getLogger(__name__)
+verification_logger = logging.getLogger("uvicorn.error.documind.verification")
 EMAIL_ACTIONS = {
     "verify": ("Verify your DocuMind email", "/verify-email", 60),
     "reset": ("Reset your DocuMind password", "/reset-password", 30),
@@ -44,8 +46,25 @@ def deliver_email(recipient: str, subject: str, link: str, minutes: int) -> None
             if settings.smtp_username and settings.smtp_password:
                 connection.login(settings.smtp_username, settings.smtp_password.get_secret_value())
             connection.send_message(message)
-    except (OSError, smtplib.SMTPException, ValueError):
-        logger.warning("Account email delivery failed")
+    except (OSError, smtplib.SMTPException, ValueError) as exc:
+        if subject != EMAIL_ACTIONS["verify"][0]:
+            logger.warning("Account email delivery failed")
+            return
+        status, reply = None, b""
+        if isinstance(exc, smtplib.SMTPRecipientsRefused):
+            status, reply = exc.recipients.get(recipient, (None, b""))
+        elif isinstance(exc, smtplib.SMTPResponseException):
+            status, reply = exc.smtp_code, exc.smtp_error
+        reason = type(exc).__name__
+        if b"only send testing emails to your own email address" in reply.lower():
+            reason = "resend_test_sender_restriction"
+        verification_logger.warning(
+            "Verification email delivery failed request_id=%s reason=%s smtp_status=%s",
+            request_correlation.get(), reason, status,
+        )
+    else:
+        if subject == EMAIL_ACTIONS["verify"][0]:
+            verification_logger.info("Verification email accepted by SMTP request_id=%s", request_correlation.get())
 
 
 def require_email_delivery() -> None:
