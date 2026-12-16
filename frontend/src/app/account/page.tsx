@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
 import { useAuth, withSessionWrite, type User } from "@/lib/auth";
-import { AuthFeedback, AuthLayout, errorMessage, PasswordField, useAuthOptions, useLinkToken } from "../auth-shared";
+import { AuthFeedback, AuthLayout, errorMessage, googleCallbackMessage, PasswordField, useAuthOptions, useLinkToken } from "../auth-shared";
 
 type Action = "profile" | "password" | "google" | "deletion-email" | "delete";
 
@@ -21,7 +21,7 @@ export default function AccountPage() {
   useEffect(() => {
     const google = new URLSearchParams(window.location.search).get("google");
     if (google === "linked") setMessage("Google was linked to your account.");
-    if (google === "failed") setError("Google could not be linked. Choose the Google account with your DocuMind email and try again.");
+    else setError(googleCallbackMessage(google, true));
   }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>, action: Action) {
@@ -78,6 +78,18 @@ export default function AccountPage() {
   return <AuthLayout title="Account settings">
     <p className="authFormLinks"><Link href="/app">Back to workspace</Link></p>
     <AuthFeedback error={error} message={message} />
+    <section id="google-sign-in" className="authSection">
+      <h2>Google sign-in</h2>
+      {user.google_linked ? <p>Google is linked to this account.</p> : !options ?
+        <p role="status">Checking Google sign-in availability…</p> : !options.google ?
+        <p className="authHint">Google sign-in is currently unavailable.</p> : !hasPassword ?
+        <p><Link href="/forgot-password">Set a password by email</Link> before linking Google.</p> :
+        <form className="authForm" onSubmit={(event) => submit(event, "google")}>
+          <p className="authHint">Confirm your DocuMind password, then choose the Google account for {user.email}.</p>
+          <PasswordField label="Password for linking Google" />
+          <button className="secondaryButton" disabled={pending !== null}>{pending === "google" ? "Opening Google…" : "Link Google"}</button>
+        </form>}
+    </section>
     <section className="authSection">
       <h2>Profile</h2>
       <p>{user.email}</p>
@@ -97,15 +109,6 @@ export default function AccountPage() {
         <p className="authHint">Use 12 to 128 characters.</p>
         <button className="secondaryButton" disabled={pending !== null}>{pending === "password" ? "Saving…" : "Change password"}</button>
       </form> : <p><Link href="/forgot-password">Set a password by email</Link></p>}
-    </section>
-    <section className="authSection">
-      <h2>Google sign-in</h2>
-      {user.google_linked ? <p>Google is linked to this account.</p> : options?.google ?
-        <form className="authForm" onSubmit={(event) => submit(event, "google")}>
-          <p className="authHint">Confirm your password, then select the Google account with the same email.</p>
-          <PasswordField label="Password for linking Google" />
-          <button className="secondaryButton" disabled={pending !== null}>{pending === "google" ? "Opening Google…" : "Link Google"}</button>
-        </form> : <p className="authHint">Google sign-in is currently unavailable.</p>}
     </section>
     <section className="authSection">
       <h2>Delete account</h2>

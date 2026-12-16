@@ -1,3 +1,5 @@
+import json
+import logging
 from datetime import UTC, datetime
 
 import jwt
@@ -20,7 +22,7 @@ from app.core.account_management import provision_personal_workspace, remove_acc
 from app.core.auth_limits import limit_auth
 from app.core.config import get_settings
 from app.core.database import get_db_session
-from app.core.google_auth import consume_google, exchange_google_code, start_google, state_cookie_name
+from app.core.google_auth import GoogleAuthError, consume_google, exchange_google_code, start_google, state_cookie_name
 from app.core.security import access_claims, create_access_token, dummy_password_hash, hash_password, verify_password
 from app.core.sessions import (
     browser_session_key, clear_session_cookie, end_session, issue_session, read_session, refresh_session, require_trusted_origin,
@@ -31,6 +33,7 @@ from app.models.platform import AuditLog
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 trusted_origin = [Depends(require_trusted_origin)]
+google_logger = logging.getLogger("uvicorn.error.documind.google_auth")
 
 
 def verify_browser_origin(request: Request) -> None:
@@ -285,38 +288,50 @@ def require_google_origin(request: Request) -> None:
 
 @router.get("/google/callback", include_in_schema=False)
 async def google_callback(
-    request: Request, tasks: BackgroundTasks, state: str = "", code: str = "",
+    request: Request, tasks: BackgroundTasks, state: str = "", code: str = "", error: str = "",
     session: AsyncSession = Depends(get_db_session),
 ) -> RedirectResponse:
-    destination = "/login?google=failed"
+    destination = "/login"
     consumed = False
+    issued_ahead = 0
     try:
         await limit_auth(request, "google-callback")
         attempt = await consume_google(request, state)
         consumed = True
         if attempt.browser_session:
-            destination = "/account?google=failed"
+            destination = "/account"
+        if error == "access_denied":
+            raise GoogleAuthError("authorization_canceled", "canceled")
+        if error:
+            raise GoogleAuthError("authorization_rejected", "unavailable")
         if not code or len(code) > 4096:
-            raise HTTPException(400, "Google sign-in was canceled")
+            raise GoogleAuthError("authorization_code_missing_or_invalid", "restart")
         identity = await exchange_google_code(code, attempt)
+        issued_ahead = identity.issued_ahead_seconds
         if attempt.browser_session:
             if browser_session_key(request) != attempt.browser_session or not (value := await read_session(request)):
-                raise HTTPException(401, "Start linking again from your account")
+                raise GoogleAuthError("link_session_changed", "link_session")
             user_id, version, _ = session_claims(value)
             user = await session.get(User, user_id, with_for_update=True)
-            if (user is None or not user.can_authenticate or user.auth_version != version
-                    or user.google_linked or user.email != identity.email):
-                raise HTTPException(409, "Google account could not be linked")
+            if user is None or not user.can_authenticate or user.auth_version != version:
+                raise GoogleAuthError("link_session_invalid", "link_session")
+            if user.email != identity.email:
+                raise GoogleAuthError("link_email_mismatch", "link_email")
+            if user.google_linked:
+                raise GoogleAuthError("link_already_present", "link_conflict")
             user.google_subject = identity.subject
             if identity.authoritative_email:
                 user.email_verified_at = user.email_verified_at or datetime.now(UTC)
             await session.commit()
-            return google_redirect("/account?google=linked", consumed)
+            log_google_callback(request, "link_completed", issued_ahead)
+            return google_redirect("/account?google=linked#google-sign-in", consumed)
 
         user = await session.scalar(select(User).where(User.google_subject == identity.subject))
         if user is None:
-            if not identity.authoritative_email:
-                require_email_delivery()
+            if not identity.authoritative_email and not get_settings().smtp_host:
+                if await session.scalar(select(User.id).where(User.email == identity.email)) is not None:
+                    raise GoogleAuthError("registration_email_conflict", "use_password")
+                raise GoogleAuthError("registration_email_delivery_unavailable", "email_verification")
             user = await session.scalar(insert(User).values(
                 email=identity.email, display_name=identity.email.split("@")[0][:100],
                 google_subject=identity.subject, password_hash="", email_verification_required=True,
@@ -325,20 +340,38 @@ async def google_callback(
             if user is None:
                 user = await session.scalar(select(User).where(User.google_subject == identity.subject))
                 if user is None:
-                    raise HTTPException(409, "Google account could not be registered")
+                    raise GoogleAuthError("registration_email_conflict", "use_password")
             else:
                 await provision_personal_workspace(session, user)
                 if not identity.authoritative_email:
                     await queue_email(session, tasks, user, "verify")
                 await session.commit()
         if not user.is_active:
-            raise HTTPException(401, "Google account unavailable")
+            raise GoogleAuthError("account_inactive", "use_password")
         response = google_redirect("/app" if user.can_authenticate else "/verify-email?google=pending", consumed)
         await issue_session(request, response, user.id, user.auth_version)
+        log_google_callback(request, "session_issued" if user.can_authenticate else "email_verification_pending",
+                            issued_ahead)
         return response
-    except (HTTPException, IntegrityError):
-        await session.rollback()
-        return google_redirect(destination, consumed)
+    except GoogleAuthError as exc:
+        reason, outcome = exc.reason, exc.outcome
+    except HTTPException as exc:
+        reason, outcome = (("callback_throttled", "rate_limited") if exc.status_code == 429 else
+                           ("callback_service_unavailable", "unavailable"))
+    except IntegrityError:
+        reason, outcome = (("link_identity_conflict", "link_conflict") if destination == "/account" else
+                           ("registration_integrity_conflict", "unavailable"))
+    await session.rollback()
+    log_google_callback(request, reason, issued_ahead)
+    fragment = "#google-sign-in" if destination == "/account" else ""
+    return google_redirect(f"{destination}?google={outcome}{fragment}", consumed)
+
+
+def log_google_callback(request: Request, result: str, issued_ahead: int) -> None:
+    google_logger.info("%s", json.dumps({
+        "event": "google_oauth_callback", "correlation_id": request.state.correlation_id,
+        "result": result, "issued_ahead_seconds": issued_ahead,
+    }))
 
 
 def google_redirect(path: str, consumed: bool) -> RedirectResponse:

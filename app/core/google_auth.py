@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass
 from hashlib import sha256
 from hmac import compare_digest
 from secrets import token_urlsafe
+from time import time
 from urllib.parse import urlencode
 
 import httpx
@@ -19,6 +20,18 @@ GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_KEYS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 ATTEMPT_SECONDS = 300
+GOOGLE_ISSUED_AT_SKEW_SECONDS = 5
+
+
+class GoogleAuthError(Exception):
+    def __init__(self, reason: str, outcome: str):
+        super().__init__(reason)
+        self.reason = reason
+        self.outcome = outcome
+
+
+class GoogleNonceError(jwt.InvalidTokenError):
+    pass
 
 
 @dataclass(frozen=True)
@@ -33,6 +46,7 @@ class GoogleIdentity:
     subject: str
     email: str
     authoritative_email: bool
+    issued_ahead_seconds: int = 0
 
 
 def state_cookie_name() -> str:
@@ -61,12 +75,15 @@ async def start_google(response: Response, browser_session: str | None = None) -
 
 async def consume_google(request: Request, state: str) -> GoogleAttempt:
     cookie = request.cookies.get(state_cookie_name(), "")
-    if (not get_settings().google_enabled or len(state) != 43 or not state.isascii()
-            or not cookie.isascii() or not compare_digest(cookie, state)):
-        raise HTTPException(400, "Invalid Google sign-in attempt")
+    if not get_settings().google_enabled:
+        raise GoogleAuthError("oauth_disabled", "unavailable")
+    if not cookie:
+        raise GoogleAuthError("state_cookie_missing", "restart")
+    if len(state) != 43 or not state.isascii() or not cookie.isascii() or not compare_digest(cookie, state):
+        raise GoogleAuthError("state_mismatch", "restart")
     data = await session_operation(get_session_store().getdel, f"documind:google:{token_digest(state)}")
     if not data:
-        raise HTTPException(400, "Invalid Google sign-in attempt")
+        raise GoogleAuthError("state_expired_or_consumed", "restart")
     return GoogleAttempt(**json.loads(data))
 
 
@@ -83,9 +100,18 @@ def validate_google_token(token: str, keys: list[dict], nonce: str) -> GoogleIde
         issuer=["https://accounts.google.com", "accounts.google.com"],
         audience=settings.google_client_id,
         options={"require": ["iss", "aud", "exp", "iat", "sub", "nonce", "email", "email_verified"],
-                 "strict_aud": True},
+                 "strict_aud": True, "verify_iat": False},
     )
-    if (claims["nonce"] != nonce or claims["email_verified"] is not True
+    # Apply clock tolerance only to issued-at. PyJWT still enforces expiry and not-before.
+    issued_at = claims["iat"]
+    if type(issued_at) is not int:
+        raise jwt.InvalidIssuedAtError("Invalid Google token issued-at claim")
+    issued_ahead = max(0, issued_at - int(time()))
+    if issued_ahead > GOOGLE_ISSUED_AT_SKEW_SECONDS:
+        raise jwt.ImmatureSignatureError("Google token issued too far in the future")
+    if claims["nonce"] != nonce:
+        raise GoogleNonceError("Google token nonce mismatch")
+    if (claims["email_verified"] is not True
             or claims.get("azp", settings.google_client_id) != settings.google_client_id
             or not claims["sub"] or len(claims["sub"]) > 255):
         raise jwt.InvalidTokenError("Invalid identity")
@@ -94,22 +120,47 @@ def validate_google_token(token: str, keys: list[dict], nonce: str) -> GoogleIde
     authoritative_email = email.endswith("@gmail.com") or (
         isinstance(hosted_domain, str) and hosted_domain.lower() == email.rsplit("@", 1)[1]
     )
-    return GoogleIdentity(claims["sub"], email, authoritative_email)
+    return GoogleIdentity(claims["sub"], email, authoritative_email, issued_ahead)
 
 
 async def exchange_google_code(code: str, attempt: GoogleAttempt) -> GoogleIdentity:
     settings = get_settings()
-    try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
+    async with httpx.AsyncClient(timeout=8.0) as client:
+        try:
             response = await client.post(GOOGLE_TOKEN_URL, data={
                 "grant_type": "authorization_code", "code": code, "code_verifier": attempt.verifier,
                 "client_id": settings.google_client_id, "redirect_uri": settings.google_redirect_uri,
                 "client_secret": settings.google_client_secret.get_secret_value() if settings.google_client_secret else "",
             })
-            response.raise_for_status()
-            token = response.json()["id_token"]
+        except httpx.HTTPError:
+            raise GoogleAuthError("token_endpoint_unreachable", "unavailable") from None
+        try:
+            payload = response.json()
+        except ValueError:
+            raise GoogleAuthError("token_response_invalid", "unavailable") from None
+        if not isinstance(payload, dict):
+            raise GoogleAuthError("token_response_invalid", "unavailable")
+        if not response.is_success:
+            error = payload.get("error")
+            if error == "invalid_grant":
+                raise GoogleAuthError("token_invalid_grant", "restart")
+            if error in ("invalid_client", "unauthorized_client", "redirect_uri_mismatch"):
+                raise GoogleAuthError(f"token_{error}", "unavailable")
+            raise GoogleAuthError("token_exchange_rejected", "unavailable")
+        token = payload.get("id_token")
+        if not isinstance(token, str) or not token:
+            raise GoogleAuthError("id_token_missing", "unavailable")
+        try:
             keys = await client.get(GOOGLE_KEYS_URL)
             keys.raise_for_status()
-        return validate_google_token(token, keys.json()["keys"], attempt.nonce)
-    except (httpx.HTTPError, jwt.PyJWTError, EmailNotValidError, ValueError, TypeError, KeyError):
-        raise HTTPException(401, "Google sign-in could not be verified") from None
+            key_set = keys.json()["keys"]
+            if not isinstance(key_set, list) or not all(isinstance(key, dict) for key in key_set):
+                raise ValueError("Invalid Google key set")
+        except (httpx.HTTPError, ValueError, TypeError, KeyError):
+            raise GoogleAuthError("signing_keys_unavailable", "unavailable") from None
+    try:
+        return validate_google_token(token, key_set, attempt.nonce)
+    except jwt.PyJWTError as exc:
+        raise GoogleAuthError(f"id_token_{type(exc).__name__}", "verification_failed") from None
+    except (EmailNotValidError, ValueError, TypeError, KeyError):
+        raise GoogleAuthError("id_token_invalid_identity", "verification_failed") from None

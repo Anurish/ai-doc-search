@@ -134,13 +134,25 @@ test("email registration, verification, duplicate, recovery, profile, expiry and
 test("Google registration, return by subject, existing-account linking and workspace isolation", async ({ page, browser }) => {
   const email = `auth-test-${randomUUID()}@gmail.com`;
   const subject = randomUUID();
+  await page.route("https://accounts.google.com/o/oauth2/v2/auth?*", async (route) => {
+    const state = new URL(route.request().url()).searchParams.get("state")!;
+    await route.fulfill({ status: 302, headers: {
+      location: api + "/auth/google/callback?" + new URLSearchParams({ state, error: "access_denied" }),
+    } });
+  });
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Continue with Google" }).click();
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText(/Google sign-in was canceled/);
+  expect((await page.request.get(api + "/auth/me")).status()).toBe(401);
+  await page.unroute("https://accounts.google.com/o/oauth2/v2/auth?*");
   await mockGoogle(page, email, subject);
   await page.goto("/register");
   const callback = page.waitForResponse((response) => response.url().startsWith(api + "/auth/google/callback?"));
   await page.getByRole("button", { name: "Continue with Google" }).click();
   await expect(page).toHaveURL(/\/app$/);
   const replay = await page.request.get((await callback).url(), { maxRedirects: 0 });
-  expect(replay.headers().location).toContain("/login?google=failed");
+  expect(replay.headers().location).toContain("/login?google=restart");
+  await page.reload();
   await expect(page.getByRole("heading", { name: "Personal workspace", exact: true })).toBeVisible();
   const firstUser = await (await page.request.get(api + "/auth/me")).json();
   const [org] = await (await page.request.get(api + "/organizations")).json();
@@ -162,14 +174,25 @@ test("Google registration, return by subject, existing-account linking and works
   await existing.goto("/login");
   await existing.getByRole("button", { name: "Continue with Google" }).click();
   await expect(existing.getByRole("main").getByRole("alert")).toHaveText(/link Google from account settings/);
-  await signIn(existing, localEmail);
-  await expect(existing).toHaveURL(/\/app$/);
+  expect((await existing.request.get(api + "/auth/me")).status()).toBe(401);
+  const passwordForm = existing.getByRole("form", { name: "Email sign in" });
+  await passwordForm.getByLabel("Email", { exact: true }).fill(localEmail);
+  await passwordForm.getByLabel("Password", { exact: true }).fill(password);
+  await passwordForm.getByRole("button", { name: "Sign in and link Google" }).click();
+  await expect(existing).toHaveURL(/\/account#google-sign-in$/);
   const before = await (await existing.request.get(api + "/auth/me")).json();
   expect((await existing.request.get(api + `/organizations/${org.id}/workspaces/${workspace.id}/documents`)).status()).toBe(403);
-  await existing.getByRole("link", { name: "Account settings" }).click();
   await existing.getByLabel("Password for linking Google", { exact: true }).fill("Wrong password");
   await existing.getByRole("button", { name: "Link Google" }).click();
   await expect(existing.getByRole("main").getByRole("alert")).toHaveText("Current password is incorrect");
+  await existing.unroute("https://accounts.google.com/o/oauth2/v2/auth?*");
+  await mockGoogle(existing, `auth-test-${randomUUID()}@gmail.com`, randomUUID());
+  await existing.getByLabel("Password for linking Google", { exact: true }).fill(password);
+  await existing.getByRole("button", { name: "Link Google" }).click();
+  await expect(existing.getByRole("main").getByRole("alert")).toHaveText(/Choose the Google account with the same email/);
+  expect((await (await existing.request.get(api + "/auth/me")).json()).google_linked).toBe(false);
+  await existing.unroute("https://accounts.google.com/o/oauth2/v2/auth?*");
+  await mockGoogle(existing, localEmail, randomUUID());
   await existing.getByLabel("Password for linking Google", { exact: true }).fill(password);
   await existing.getByRole("button", { name: "Link Google" }).click();
   await expect(existing.getByRole("status")).toHaveText("Google was linked to your account.");

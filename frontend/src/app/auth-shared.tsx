@@ -106,6 +106,38 @@ export function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "The request failed. Please try again.";
 }
 
+export function googleCallbackMessage(outcome: string | null, linking = false): string {
+  switch (outcome) {
+    case "canceled":
+      return linking ? "Google linking was canceled. Choose Link Google to try again." :
+        "Google sign-in was canceled. Choose Continue with Google to try again.";
+    case "restart":
+      return linking ? "Start linking again from this browser and finish in the same tab." :
+        "Start Google sign-in again and finish in the same browser tab.";
+    case "verification_failed":
+      return "DocuMind could not verify the Google response. Try again, or sign in with your password.";
+    case "rate_limited":
+      return "There were too many Google sign-in attempts. Wait a minute and try again.";
+    case "use_password":
+      return "Sign in with your DocuMind password to link Google from account settings.";
+    case "email_verification":
+      return "This Google account needs a separate email confirmation. Email delivery is unavailable here. Try a Gmail or Google Workspace account, or sign in with your DocuMind password.";
+    case "link_session":
+      return "Your DocuMind session changed during linking. Sign in again and start from Account settings.";
+    case "link_email":
+      return "Choose the Google account with the same email shown in Account settings.";
+    case "link_conflict":
+      return "Google could not be linked. Reload Account settings to check the current link before trying again.";
+    case "unavailable":
+      return "Google sign-in is temporarily unavailable. Try again later or use your DocuMind password.";
+    case "failed":
+      return linking ? "Start again with Link Google in Account settings." :
+        "Start Google sign-in again, or sign in with your DocuMind password.";
+    default:
+      return "";
+  }
+}
+
 export function AuthFeedback({ error, message }: { error?: string; message?: string }) {
   return <>
     {error && <p role="alert" className="errorMessage">{error}</p>}
