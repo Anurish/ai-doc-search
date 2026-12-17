@@ -25,7 +25,7 @@ redis.call('DEL', KEYS[1], KEYS[1] .. ':family')
 
 
 def session_cookie_name() -> str:
-    if get_settings().environment.lower() == "production":
+    if get_settings().secure_cookies:
         return "__Host-documind_session"
     return "documind_session"
 
@@ -66,7 +66,7 @@ def browser_session_key(request: Request) -> str | None:
 def set_session_cookie(response: Response, token: str, lifetime: int) -> None:
     response.set_cookie(
         session_cookie_name(), token, max_age=lifetime, httponly=True,
-        secure=get_settings().environment.lower() == "production", samesite="lax", path="/",
+        secure=get_settings().secure_cookies, samesite="lax", path="/",
     )
 
 
@@ -151,7 +151,7 @@ def clear_session_cookie(response: Response) -> None:
     response.delete_cookie(
         session_cookie_name(),
         httponly=True,
-        secure=get_settings().environment.lower() == "production",
+        secure=get_settings().secure_cookies,
         samesite="lax",
         path="/",
     )

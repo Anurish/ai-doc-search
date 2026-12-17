@@ -30,7 +30,7 @@ VERIFICATION_BROWSER_SECONDS = 24 * 60 * 60
 
 
 def verification_browser_cookie() -> str:
-    return ("__Host-documind_verify" if get_settings().environment.lower() == "production"
+    return ("__Host-documind_verify" if get_settings().secure_cookies
             else "documind_verify")
 
 
@@ -45,7 +45,7 @@ async def set_verification_browser(request: Request, response: Response, user: U
         await session_operation(get_session_store().set, f"documind:verify-browser:{token_digest(token)}",
                                 proof, ex=VERIFICATION_BROWSER_SECONDS)
     response.set_cookie(verification_browser_cookie(), token, max_age=VERIFICATION_BROWSER_SECONDS,
-                        httponly=True, secure=get_settings().environment.lower() == "production",
+                        httponly=True, secure=get_settings().secure_cookies,
                         samesite="lax", path="/")
 
 
@@ -59,7 +59,7 @@ async def has_verification_browser(request: Request, user: User) -> bool:
 
 def clear_verification_browser(response: Response) -> None:
     response.delete_cookie(verification_browser_cookie(), httponly=True,
-                           secure=get_settings().environment.lower() == "production", samesite="lax", path="/")
+                           secure=get_settings().secure_cookies, samesite="lax", path="/")
 
 
 def deliver_email(recipient: str, purpose: EmailPurpose, link: str) -> None:

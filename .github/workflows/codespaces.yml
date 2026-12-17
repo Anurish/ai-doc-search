@@ -1,0 +1,54 @@
+name: Codespaces compatibility
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".devcontainer/**"
+      - ".github/workflows/codespaces.yml"
+      - "compose.yaml"
+      - "Dockerfile"
+      - "frontend/Dockerfile"
+      - "app/core/**"
+      - "app/api/routes/auth.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CODESPACES: "true"
+      CODESPACE_NAME: documind-smoke
+      GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: app.github.dev
+      GOOGLE_CLIENT_ID: synthetic.apps.googleusercontent.com
+      GOOGLE_CLIENT_SECRET: synthetic-ci-only
+    steps:
+      - uses: actions/checkout@v6
+      - name: Validate the isolated Compose project
+        shell: bash
+        run: |
+          bash -n .devcontainer/documind.sh
+          bash -n .devcontainer/smoke.sh
+          jq -e '.forwardPorts == [3000] and .hostRequirements.cpus == 2' .devcontainer/devcontainer.json
+          bash .devcontainer/documind.sh config --format json | jq -e '
+            .name == "documind-codespaces" and
+            ([.services | to_entries[] | select((.value.ports // []) | length > 0) | .key] == ["gateway"]) and
+            (.services.gateway.ports | length == 1 and .[0].published == "3000") and
+            .services.api.environment.CORS_ORIGINS == "https://documind-smoke-3000.app.github.dev" and
+            .services.api.environment.GOOGLE_REDIRECT_URI == "https://documind-smoke-3000.app.github.dev/auth/google/callback" and
+            .services.api.environment.EMBEDDING_MODEL == "BAAI/bge-small-en-v1.5" and
+            .services.worker.environment.EMBEDDING_MODEL == "BAAI/bge-small-en-v1.5" and
+            .services.frontend.build.args.NEXT_PUBLIC_API_BASE_URL == "/api"'
+      - name: Build and start the Codespaces Compose stack
+        run: bash .devcontainer/documind.sh up
+      - name: Check routing, session, ingestion, hybrid RAG and restart
+        run: bash .devcontainer/smoke.sh
+      - name: Report container status
+        if: always()
+        run: bash .devcontainer/documind.sh ps --all
+      - name: Report service logs after a failure
+        if: failure()
+        run: bash .devcontainer/documind.sh logs --tail=80 api worker gateway

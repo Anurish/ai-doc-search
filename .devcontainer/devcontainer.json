@@ -1,0 +1,16 @@
+{
+  "name": "DocuMind V3",
+  "image": "mcr.microsoft.com/devcontainers/base:bookworm@sha256:06701e75787b0b948709e803f95b42cabf37607b1c308c57471d6f0252149d87",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:4.1.4": {
+      "dockerDashComposeVersion": "v2"
+    }
+  },
+  "hostRequirements": { "cpus": 2, "memory": "8gb", "storage": "32gb" },
+  "forwardPorts": [3000],
+  "portsAttributes": {
+    "3000": { "label": "DocuMind", "onAutoForward": "notify" }
+  },
+  "otherPortsAttributes": { "onAutoForward": "ignore" },
+  "postStartCommand": "bash .devcontainer/documind.sh up"
+}

@@ -50,7 +50,7 @@ class GoogleIdentity:
 
 
 def state_cookie_name() -> str:
-    return "__Host-documind_google" if get_settings().environment.lower() == "production" else "documind_google"
+    return "__Host-documind_google" if get_settings().secure_cookies else "documind_google"
 
 
 async def start_google(response: Response, browser_session: str | None = None) -> str:
@@ -64,7 +64,7 @@ async def start_google(response: Response, browser_session: str | None = None) -
         json.dumps(asdict(attempt)), ex=ATTEMPT_SECONDS,
     )
     response.set_cookie(state_cookie_name(), state, max_age=ATTEMPT_SECONDS,
-                        httponly=True, secure=settings.environment.lower() == "production", samesite="lax")
+                        httponly=True, secure=settings.secure_cookies, samesite="lax")
     challenge = base64.urlsafe_b64encode(sha256(attempt.verifier.encode()).digest()).decode().rstrip("=")
     return GOOGLE_AUTH_URL + "?" + urlencode({
         "client_id": settings.google_client_id, "redirect_uri": settings.google_redirect_uri,

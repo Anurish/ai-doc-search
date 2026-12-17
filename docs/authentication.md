@@ -14,6 +14,8 @@
 
 ## Configure local and production instances
 
+For Codespaces, follow the [Codespaces authentication setup](codespaces.md#authentication). It uses the forwarded HTTPS origin for both browser requests and email links.
+
 - Copy the relevant entries from [.env.example](../.env.example) into your ignored `.env`. Keep SMTP and Google secrets server-side.
 - For email verification, recovery, and email-based deletion confirmation, provide a verified transactional sender, the SMTP host and port, TLS mode, and relay credentials if required. Use `starttls` on the provider's submission port or `tls` for implicit TLS. The deployed sender domain needs the DNS records your mail provider requires. Make sure the relay does not rewrite or strip link fragments from authentication messages.
 - To use Gmail, set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, and `SMTP_SECURITY=starttls`. Use the full Gmail address for `SMTP_USERNAME`, set `SMTP_FROM="DocuMind <your-address@gmail.com>"` with that same address, and put its Google app password in `SMTP_PASSWORD` in the ignored `.env`. Google requires 2-Step Verification for app passwords. Recreate the API container after changing these settings. [Gmail SMTP settings](https://support.google.com/mail/answer/7104828) and [Google app passwords](https://support.google.com/accounts/answer/185833).

@@ -2,6 +2,14 @@
 
 DocuMind is a local document research application for shared workspaces. Upload and preview documents, search a selected set of sources, and revisit conversations with citations that open the original passages. Live provider acceptance remains open.
 
+## Run in GitHub Codespaces
+
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Anurish/ai-doc-search/tree/main)
+
+Choose `main`, the **DocuMind V3** configuration, and the **2-core, 8 GB RAM** machine. Use your personal Codespaces allowance. The stack starts when the Codespace starts. To start it manually, run `bash .devcontainer/documind.sh up`, then open port **3000** from the **Ports** tab. Local retrieval works with a synthetic account and documents before adding optional Google or Gmail credentials.
+
+The [Codespaces guide](docs/codespaces.md) covers secrets, OAuth, temporary public access, stop and restart commands, and the free usage limits.
+
 ## Run locally
 
 Use Docker Desktop or Docker Engine with Docker Compose v2. From the repository root, copy the environment template for a fresh installation. Keep your existing `.env` and named volumes when upgrading.

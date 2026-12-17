@@ -168,6 +168,15 @@ def test_production_requires_random_signing_material_https_and_encrypted_email()
         "smtp_password": None,
     }
     assert not Settings(**settings).google_enabled
+    codespaces = settings | {"environment": "codespaces", "smtp_host": ""}
+    assert Settings(**codespaces).secure_cookies
+    for changes in (
+        {"JWT_SECRET": "weak-key"},
+        {"cors_origins": "http://127.0.0.1:3000", "auth_web_origin": "http://127.0.0.1:3000"},
+        {"smtp_host": "smtp.example.com", "smtp_security": "none"},
+    ):
+        with pytest.raises(ValidationError):
+            Settings(**(codespaces | changes))
     for changes in (
         {"JWT_SECRET": "weak-key"},
         {"cors_origins": "http://documind.example.com", "auth_web_origin": "http://documind.example.com"},

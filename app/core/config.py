@@ -99,7 +99,7 @@ class Settings(BaseSettings):
             url = urlsplit(value)
             if (not url.hostname or url.username or url.password or url.query or url.fragment
                     or "*" in value or (url.scheme != "https" and (
-                        production or url.scheme != "http" or url.hostname not in {"localhost", "127.0.0.1"}
+                        self.secure_cookies or url.scheme != "http" or url.hostname not in {"localhost", "127.0.0.1"}
                     ))):
                 raise ValueError("Production CORS requires explicit HTTPS origins")
             expected_path = "/auth/google/callback" if value == self.google_redirect_uri else ""
@@ -109,13 +109,17 @@ class Settings(BaseSettings):
             raise ValueError("Configure both SMTP username and password")
         if self.smtp_host and (not self.smtp_from or "\n" in self.smtp_from or "\r" in self.smtp_from):
             raise ValueError("Configure a valid SMTP sender")
-        if production:
+        if self.secure_cookies:
             if (len(self.jwt_secret.encode()) < 32 or len(set(self.jwt_secret)) < 12
                     or self.jwt_secret.lower().startswith(("replace", "change", "example"))):
-                raise ValueError("Production requires a randomly generated JWT signing secret")
-            if not self.smtp_host or self.smtp_security == "none":
-                raise ValueError("Production requires encrypted SMTP for verification and recovery")
+                raise ValueError("Public HTTPS mode requires a randomly generated JWT signing secret")
+            if (production and not self.smtp_host) or (self.smtp_host and self.smtp_security == "none"):
+                raise ValueError("Public HTTPS mode requires encrypted SMTP when account email is enabled")
         return self
+
+    @property
+    def secure_cookies(self) -> bool:
+        return self.environment.lower() in {"production", "codespaces"}
 
     @property
     def google_enabled(self) -> bool:

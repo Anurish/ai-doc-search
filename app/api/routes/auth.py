@@ -411,5 +411,5 @@ def google_redirect(path: str, consumed: bool) -> RedirectResponse:
     response = RedirectResponse(settings.auth_web_origin + path, status_code=303)
     if consumed:
         response.delete_cookie(state_cookie_name(), httponly=True, samesite="lax",
-                               secure=settings.environment.lower() == "production")
+                               secure=settings.secure_cookies)
     return response
