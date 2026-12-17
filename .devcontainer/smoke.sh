@@ -24,7 +24,10 @@ json() {
 curl -fsS --max-time 15 "$gateway/login" | grep -F 'Sign in to DocuMind' >/dev/null
 api /health/ready | jq -e '.status == "ready"' >/dev/null
 api /auth/options | jq -e '.google and (.email_verification | not)' >/dev/null
-auth_url=$(api /auth/google/start -X POST -D "$headers" | jq -er .authorization_url)
+auth_url=$(curl -fsS --max-time 15 -D "$headers" --cookie-jar "$cookies" \
+    -H 'Origin: http://localhost:3000' -H 'Sec-Fetch-Site: same-origin' \
+    -H "X-Forwarded-Host: ${origin#https://}" -H 'X-Forwarded-Proto: https' \
+    --data '{}' "$gateway/api/auth/google/start" | jq -er .authorization_url)
 grep -Ei '^set-cookie: __Host-documind_google=.*;.*Secure' "$headers" >/dev/null
 state=$(python3 - "$auth_url" "$origin" <<'PY'
 import sys
@@ -48,7 +51,9 @@ api /auth/session -H 'Content-Type: application/json' --data "$credentials" -D "
 grep -Ei '^set-cookie: __Host-documind_session=.*;.*Secure' "$headers" >/dev/null
 api /auth/me | jq -e '.email == "codespaces-smoke@example.com"' >/dev/null
 untrusted_status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' \
-    -X POST -H 'Origin: https://untrusted.example.com' "$gateway/api/auth/google/start")
+    -H 'Origin: https://untrusted.example.com' -H 'Sec-Fetch-Site: cross-site' \
+    -H "X-Forwarded-Host: ${origin#https://}" -H 'X-Forwarded-Proto: https' \
+    --data '{}' "$gateway/api/auth/google/start")
 [[ $untrusted_status == 403 ]]
 
 org=$(json /organizations '{"name":"Synthetic library","slug":"synthetic-library"}' | jq -er .id)
