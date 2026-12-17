@@ -48,7 +48,9 @@ jobs:
         run: bash .devcontainer/smoke.sh
       - name: Report container status
         if: always()
-        run: bash .devcontainer/documind.sh ps --all
+        run: |
+          bash .devcontainer/documind.sh ps --all
+          docker system df
       - name: Report service logs after a failure
         if: failure()
         run: bash .devcontainer/documind.sh logs --tail=80 api worker gateway
