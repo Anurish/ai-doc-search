@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import type { AuthOptions } from "@/lib/auth";
 
@@ -104,6 +104,19 @@ export function useLinkToken({ retainFragment = false }: { retainFragment?: bool
 
 export function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "The request failed. Please try again.";
+}
+
+function subscribeToBrowserHistory(onChange: () => void) {
+  window.addEventListener("popstate", onChange);
+  return () => window.removeEventListener("popstate", onChange);
+}
+
+export function useGoogleCallbackOutcome() {
+  return useSyncExternalStore(
+    subscribeToBrowserHistory,
+    () => new URLSearchParams(window.location.search).get("google"),
+    () => null,
+  );
 }
 
 export function googleCallbackMessage(outcome: string | null, linking = false): string {

@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
 import { useAuth, withSessionWrite, type User } from "@/lib/auth";
-import { AuthFeedback, AuthLayout, errorMessage, googleCallbackMessage, PasswordField, useAuthOptions, useLinkToken } from "../auth-shared";
+import { AuthFeedback, AuthLayout, errorMessage, googleCallbackMessage, PasswordField, useAuthOptions, useGoogleCallbackOutcome, useLinkToken } from "../auth-shared";
 
 type Action = "profile" | "password" | "google" | "deletion-email" | "delete";
 
@@ -14,15 +14,10 @@ export default function AccountPage() {
   const options = useAuthOptions();
   const token = useLinkToken();
   const router = useRouter();
-  const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const [pending, setPending] = useState<Action | null>(null);
-
-  useEffect(() => {
-    const google = new URLSearchParams(window.location.search).get("google");
-    if (google === "linked") setMessage("Google was linked to your account.");
-    else setError(googleCallbackMessage(google, true));
-  }, []);
+  const googleOutcome = useGoogleCallbackOutcome();
 
   async function submit(event: FormEvent<HTMLFormElement>, action: Action) {
     event.preventDefault();
@@ -77,7 +72,10 @@ export default function AccountPage() {
   const hasPassword = user.has_password !== false;
   return <AuthLayout title="Account settings">
     <p className="authFormLinks"><Link href="/app">Back to workspace</Link></p>
-    <AuthFeedback error={error} message={message} />
+    <AuthFeedback
+      error={error ?? googleCallbackMessage(googleOutcome, true)}
+      message={message ?? (googleOutcome === "linked" ? "Google was linked to your account." : "")}
+    />
     <section id="google-sign-in" className="authSection">
       <h2>Google sign-in</h2>
       {user.google_linked ? <p>Google is linked to this account.</p> : !options ?

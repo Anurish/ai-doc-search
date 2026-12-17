@@ -2,22 +2,17 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useAuth } from "@/lib/auth";
-import { AuthFeedback, AuthLayout, EmailField, errorMessage, GoogleButton, googleCallbackMessage, PasswordField } from "../auth-shared";
+import { AuthFeedback, AuthLayout, EmailField, errorMessage, GoogleButton, googleCallbackMessage, PasswordField, useGoogleCallbackOutcome } from "../auth-shared";
 
 export default function LoginPage() {
   const router = useRouter();
   const { login } = useAuth();
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [linkAfterLogin, setLinkAfterLogin] = useState(false);
-
-  useEffect(() => {
-    const outcome = new URLSearchParams(window.location.search).get("google");
-    setError(googleCallbackMessage(outcome));
-    setLinkAfterLogin(outcome === "use_password");
-  }, []);
+  const googleOutcome = useGoogleCallbackOutcome();
+  const linkAfterLogin = googleOutcome === "use_password";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -41,7 +36,7 @@ export default function LoginPage() {
         <EmailField />
         <PasswordField />
         <div className="authFormLinks"><Link href="/forgot-password">Forgot password?</Link><Link href="/verify-email">Verify email</Link></div>
-        <AuthFeedback error={error} />
+        <AuthFeedback error={error ?? googleCallbackMessage(googleOutcome)} />
         <button className="primaryButton" type="submit" disabled={loading}>
           {loading ? "Signing in…" : linkAfterLogin ? "Sign in and link Google" : "Sign in"}
         </button>

@@ -17,7 +17,9 @@ docker compose up -d --build --wait
 docker compose ps
 ```
 
-Open [the app](http://localhost:3000/app), register, create an organization and workspace, and upload a document. Wait until indexing completes, then select the document in the AI Assistant. Check [API readiness](http://127.0.0.1:8000/health/ready) if startup stalls. See the [deployment and rollback guide](docs/DEPLOYMENT_GUIDE.md) before replacing an existing installation.
+Open [the app](http://127.0.0.1:3000/app), register, create an organization and workspace, and upload a document. Wait until indexing completes, then select the document in the AI Assistant. Check [API readiness](http://127.0.0.1:8000/health/ready) if startup stalls. See the [deployment and rollback guide](docs/DEPLOYMENT_GUIDE.md) before replacing an existing installation.
+
+DocuMind supports email registration, verification, password recovery, Google Sign-In, and account management. Configure an SMTP relay such as Gmail for verification and recovery, and a Google OAuth web client for Google Sign-In. Keep credentials in the ignored server-side `.env`. See the [authentication setup and limitations](docs/authentication.md).
 
 ## Architecture and features
 
